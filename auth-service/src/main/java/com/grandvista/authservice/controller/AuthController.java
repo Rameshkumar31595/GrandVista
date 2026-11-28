@@ -5,7 +5,10 @@ import com.grandvista.authservice.dto.CodeSentResponse;
 import com.grandvista.authservice.dto.SendCodeRequest;
 import com.grandvista.authservice.dto.VerificationTokenResponse;
 import com.grandvista.authservice.dto.VerifyCodeRequest;
+import com.grandvista.authservice.dto.ForgotPasswordRequest;
+import com.grandvista.authservice.dto.ResetPasswordRequest;
 import com.grandvista.authservice.verification.EmailVerificationService;
+import com.grandvista.authservice.verification.PasswordResetService;
 import java.util.Map;
 import com.grandvista.authservice.dto.LoginRequest;
 import com.grandvista.authservice.dto.RegisterRequest;
@@ -31,10 +34,13 @@ public class AuthController {
 
     private final AuthService authService;
     private final EmailVerificationService emailVerification;
+    private final PasswordResetService passwordReset;
 
-    public AuthController(AuthService authService, EmailVerificationService emailVerification) {
+    public AuthController(AuthService authService, EmailVerificationService emailVerification,
+                          PasswordResetService passwordReset) {
         this.authService = authService;
         this.emailVerification = emailVerification;
+        this.passwordReset = passwordReset;
     }
 
     @GetMapping("/register/config")
@@ -61,6 +67,19 @@ public class AuthController {
     @Operation(summary = "Register a new customer account (always ROLE_USER)")
     public UserResponse register(@Valid @RequestBody RegisterRequest request) {
         return authService.register(request);
+    }
+
+    @PostMapping("/password/forgot")
+    @Operation(summary = "Forgot password, step 1: e-mail a 6-digit reset code (same answer whether or not the address has an account)")
+    public CodeSentResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        return passwordReset.requestCode(request.email());
+    }
+
+    @PostMapping("/password/reset")
+    @Operation(summary = "Forgot password, step 2: set a new password using the e-mailed code")
+    public Map<String, String> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        passwordReset.resetPassword(request.email(), request.code(), request.newPassword());
+        return Map.of("message", "Password updated. You can now log in with your new password.");
     }
 
     @PostMapping("/login")

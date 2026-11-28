@@ -28,11 +28,17 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    /**
+     * Zero on purpose and not configurable: every authenticated request asks the Auth Service, because a password
+     * change must sign old tokens out on the very next request. A cached answer would bring back a window in which
+     * an old token still works.
+     */
+    private static final Duration NO_ACCOUNT_CACHE = Duration.ZERO;
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorWriter errorWriter,
                                             @Value("${grandvista.internal.api-key}") String internalApiKey,
                                             AuthStatusClient authStatusClient,
-                                            @Value("${grandvista.security.account-check-ttl:30s}") Duration accountCheckTtl,
                                             Clock clock)
             throws Exception {
         http
@@ -56,7 +62,7 @@ public class SecurityConfig {
                 .addFilterBefore(new InternalApiKeyFilter(internalApiKey, errorWriter),
                         BearerTokenAuthenticationFilter.class)
                 // Creating a booking is the one call that must never rely on a cached account answer.
-                .addFilterAfter(new AccountStatusFilter(authStatusClient, errorWriter, accountCheckTtl,
+                .addFilterAfter(new AccountStatusFilter(authStatusClient, errorWriter, NO_ACCOUNT_CACHE,
                         request -> "POST".equals(request.getMethod())
                                 && "/bookings".equals(request.getRequestURI()), clock),
                         BearerTokenAuthenticationFilter.class)

@@ -150,4 +150,22 @@ describe('apiRequest', () => {
     expect(handler).not.toHaveBeenCalled();
     expect(tokenStorage.getToken()).toBe('valid-session');
   });
+
+  it('never sends a stored token to the forgot-password endpoints', async () => {
+    tokenStorage.save('stale-jwt', { id: 1 });
+    fetch.mockResolvedValue(reply(200, {}));
+    await apiRequest('/auth/password/forgot', { method: 'POST', body: { email: 'a@example.com' } });
+    await apiRequest('/auth/password/reset', { method: 'POST', body: { email: 'a@example.com', code: '123456', newPassword: 'x1234567' } });
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBeUndefined();
+    expect(fetch.mock.calls[1][1].headers.Authorization).toBeUndefined();
+  });
+
+  it('a wrong reset code (400) or a failed reset does not end an existing session', async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    tokenStorage.save('jwt', { id: 1 });
+    fetch.mockResolvedValue(reply(400, { message: 'The code is wrong or has expired. Please request a new code.' }));
+    await expect(apiRequest('/auth/password/reset', { method: 'POST', body: {} })).rejects.toBeInstanceOf(ApiError);
+    expect(handler).not.toHaveBeenCalled();
+  });
 });

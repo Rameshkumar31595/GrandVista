@@ -41,6 +41,33 @@ public class SmtpVerificationMailer implements VerificationMailer {
         mailSender.send(buildDeletedMessage(properties.from(), toEmail));
     }
 
+    @Override
+    public void sendPasswordResetCode(String toEmail, String code, Duration validFor) {
+        JavaMailSender mailSender = sender.getIfAvailable();
+        if (mailSender == null || !isConfigured()) {
+            throw new IllegalStateException("mail not configured");
+        }
+        mailSender.send(buildPasswordResetMessage(properties.from(), toEmail, code, validFor));
+    }
+
+    static SimpleMailMessage buildPasswordResetMessage(String from, String toEmail, String code, Duration validFor) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(toEmail);
+        message.setSubject("Reset your GrandVista password");
+        message.setText("""
+                Hello,
+
+                Use this code to reset your GrandVista password:
+                %s
+
+                The code expires in %d minutes. Enter it on the reset page with your new password.
+
+                If you didn't request a reset, ignore this email. Your password won't change.
+                """.formatted(code, validFor.toMinutes()));
+        return message;
+    }
+
     static SimpleMailMessage buildDeletedMessage(String from, String toEmail) {
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);

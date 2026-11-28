@@ -48,6 +48,8 @@ class AuthControllerSecurityTest {
     @MockitoBean
     private com.grandvista.authservice.verification.EmailVerificationService emailVerification;
     @MockitoBean
+    private com.grandvista.authservice.verification.PasswordResetService passwordReset;
+    @MockitoBean
     private JwtDecoder jwtDecoder;
 
     @Test
@@ -111,6 +113,26 @@ class AuthControllerSecurityTest {
         mockMvc.perform(get("/auth/users")
                         .with(jwt().jwt(j -> j.subject("1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void passwordResetEndpointsArePublicButStillValidated() throws Exception {
+        when(passwordReset.requestCode("a@example.com")).thenReturn(
+                new com.grandvista.authservice.dto.CodeSentResponse("If an account exists for this email, a reset code has been sent", 600, 60));
+        mockMvc.perform(post("/auth/password/forgot").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@example.com\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/auth/password/forgot").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nope\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/auth/password/reset").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@example.com\",\"code\":\"123456\",\"newPassword\":\"NewPass456\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/auth/password/reset").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@example.com\",\"code\":\"123456\",\"newPassword\":\"weak\"}"))
+                .andExpect(status().isBadRequest());
+        // wrong HTTP method is not an open door
+        mockMvc.perform(get("/auth/password/reset")).andExpect(status().is4xxClientError());
     }
 
     @Test

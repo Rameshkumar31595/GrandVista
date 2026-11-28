@@ -27,7 +27,8 @@ public class InternalUserController {
     @Operation(summary = "Does the account still exist, is it being deleted, and which role does it have now")
     public AccountStatus status(@PathVariable Long userId) {
         return userRepository.findById(userId)
-                .map(user -> new AccountStatus(true, user.isDeleted(), user.getRole().name()))
-                .orElseGet(() -> new AccountStatus(false, false, null));
+                .map(user -> new AccountStatus(true, user.isDeleted(), user.getRole().name(),
+                        user.currentSessionVersion()))
+                .orElseGet(() -> new AccountStatus(false, false, null, null));
     }
 }

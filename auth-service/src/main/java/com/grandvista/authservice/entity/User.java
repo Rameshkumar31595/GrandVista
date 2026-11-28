@@ -51,6 +51,16 @@ public class User {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /**
+     * Counts password changes (reset by e-mail, admin change). Every token carries the value it was issued under
+     * (claim "sv"); a token whose value differs from the account's current one is refused everywhere.
+     * Null (rows created before this column existed) means 0.
+     * Never written by entity updates ({@code updatable = false}): the only writer is the atomic
+     * {@code UserRepository#bumpSessionVersion}, so two concurrent password changes cannot lose an increment.
+     */
+    @Column(name = "session_version", updatable = false)
+    private Integer sessionVersion;
+
     protected User() {
         // required by JPA
     }
@@ -97,8 +107,16 @@ public class User {
         this.email = email;
     }
 
+    /**
+     * Changes the password only. Whoever changes a password must also call
+     * {@code UserRepository#bumpSessionVersion(id)} in the same transaction to sign out the existing sessions.
+     */
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public int currentSessionVersion() {
+        return sessionVersion == null ? 0 : sessionVersion;
     }
 
     public Instant getDeletedAt() {
