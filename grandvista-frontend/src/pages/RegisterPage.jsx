@@ -3,6 +3,22 @@ import { Link, useNavigate } from 'react-router-dom';
 import { authApi } from '../api/endpoints';
 import { Alert, FieldError } from '../components/common';
 
+// Mirrors the Auth Service rules so a bad value is caught on the first screen, before any code is e-mailed.
+export const FIELD_RULES = {
+  name: (v) => {
+    const n = v.trim();
+    return n.length < 2 || n.length > 100 ? 'Name must be between 2 and 100 characters' : null;
+  },
+  email: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) && v.trim().length <= 150
+    ? null : 'Email must be a valid email address'),
+  password: (v) => {
+    if (v.length < 8 || v.length > 72) return 'Password must be between 8 and 72 characters';
+    if (!/[A-Za-z]/.test(v) || !/\d/.test(v)) return 'Password must contain at least one letter and one digit';
+    return null;
+  },
+};
+const SERVER_FIELDS = ['name', 'email', 'password'];
+
 export default function RegisterPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '' });
@@ -15,6 +31,7 @@ export default function RegisterPage() {
   const [step, setStep] = useState('details'); // 'details' | 'code'
   const [code, setCode] = useState('');
   const [verificationToken, setVerificationToken] = useState(null);
+  const [verifiedEmail, setVerifiedEmail] = useState(null);
   const [resendIn, setResendIn] = useState(0);
 
   useEffect(() => {
@@ -36,7 +53,16 @@ export default function RegisterPage() {
   const verification = config.required; // the server decides; the page never offers a way around it
   const unavailable = verification && !config.available;
 
-  const update = (field) => (e) => setForm({ ...form, [field]: e.target.value });
+  const update = (field) => (e) => {
+    const value = e.target.value;
+    setForm({ ...form, [field]: value });
+    // Show the rule message right beside the field while the user types.
+    if (FIELD_RULES[field] && (value.length > 0 || fieldErrors[field])) {
+      setFieldErrors((prev) => ({ ...prev, [field]: FIELD_RULES[field](value) || undefined }));
+    } else if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
+  };
 
   const createAccount = async (token) => {
     // No role is sent: the Auth Service always creates ROLE_USER accounts.
@@ -71,9 +97,20 @@ export default function RegisterPage() {
   const submitDetails = (event) => {
     event.preventDefault();
     setNotice(null);
-    if (form.password !== form.confirmPassword) {
+    const problems = {};
+    SERVER_FIELDS.forEach((f) => {
+      const msg = FIELD_RULES[f](form[f]);
+      if (msg) problems[f] = msg;
+    });
+    if (form.password !== form.confirmPassword) problems.confirmPassword = 'Passwords do not match';
+    if (Object.keys(problems).length > 0) {
       setError(null);
-      setFieldErrors({ confirmPassword: 'Passwords do not match' });
+      setFieldErrors(problems);
+      return;
+    }
+    // Already verified this address and only had to fix a detail: no new code needed.
+    if (verification && verificationToken && verifiedEmail === form.email) {
+      run(() => createAccount(verificationToken));
       return;
     }
     run(verification ? sendCode : () => createAccount(null));
@@ -88,14 +125,23 @@ export default function RegisterPage() {
         const result = await authApi.verifySignupCode(form.email, code.trim());
         token = result.verificationToken;
         setVerificationToken(token);
+        setVerifiedEmail(form.email);
       }
-      await createAccount(token);
+      try {
+        await createAccount(token);
+      } catch (err) {
+        // A name, email or password problem lives on the first screen: go back there and show it, keep the verified token.
+        const errs = err.validationErrors || {};
+        if (SERVER_FIELDS.some((f) => errs[f])) setStep('details');
+        throw err;
+      }
     });
   };
 
   const resend = () => {
     setNotice(null);
     setVerificationToken(null);
+    setVerifiedEmail(null);
     run(sendCode);
   };
 
@@ -103,6 +149,7 @@ export default function RegisterPage() {
     setStep('details');
     setCode('');
     setVerificationToken(null);
+    setVerifiedEmail(null);
     setNotice(null);
     setError(null);
   };

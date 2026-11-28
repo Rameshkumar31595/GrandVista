@@ -49,13 +49,39 @@ describe('RegisterPage', () => {
 
   it('shows per-field validation errors from the server', async () => {
     authApi.register.mockImplementation(() => Promise.reject(new ApiError(400, 'Request validation failed',
-      { password: 'Password must be between 8 and 72 characters', email: 'Email is not valid' })));
+      { password: 'Password is too common', email: 'Email is not valid' })));
     renderRoute(<RegisterPage />, { path: '/register' });
 
-    await fill({ password: 'short1', confirm: 'short1' });
+    await fill();
 
-    expect(await screen.findByText('Password must be between 8 and 72 characters')).toBeInTheDocument();
+    expect(await screen.findByText('Password is too common')).toBeInTheDocument();
     expect(screen.getByText('Email is not valid')).toBeInTheDocument();
+  });
+
+  it('shows the password rule beside the field while typing and blocks submit until it is valid', async () => {
+    renderRoute(<RegisterPage />, { path: '/register' });
+
+    await userEvent.type(screen.getByLabelText('Password'), 'abcdefgh');
+    expect(screen.getByText('Password must contain at least one letter and one digit')).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText('Password'));
+    await userEvent.type(screen.getByLabelText('Password'), 'abc1');
+    expect(screen.getByText('Password must be between 8 and 72 characters')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('Password'), 'defgh');
+    expect(screen.queryByText(/Password must/)).not.toBeInTheDocument();
+
+    await fill({ password: 'letters-only', confirm: 'letters-only' });
+    expect(authApi.register).not.toHaveBeenCalled();
+  });
+
+  it('checks the name length before registering', async () => {
+    renderRoute(<RegisterPage />, { path: '/register' });
+
+    await userEvent.type(screen.getByLabelText('Full name'), 'A');
+    expect(screen.getByText('Name must be between 2 and 100 characters')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Register' }));
+    expect(authApi.register).not.toHaveBeenCalled();
   });
 
   it('reports a duplicate email', async () => {
@@ -91,6 +117,38 @@ describe('RegisterPage', () => {
       expect(authApi.register).toHaveBeenCalledWith(
         { name: 'Asha Rao', email: 'asha@example.com', password: 'Secret#123', verificationToken: 'tok-1' });
       await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/login'));
+    });
+
+    it('does not e-mail a code while the password or name is invalid', async () => {
+      renderRoute(<RegisterPage />, { path: '/register' });
+
+      await fill({ password: 'nodigitshere', confirm: 'nodigitshere' });
+
+      expect(screen.getByText('Password must contain at least one letter and one digit')).toBeInTheDocument();
+      expect(authApi.sendSignupCode).not.toHaveBeenCalled();
+    });
+
+    it('returns to the details screen with the real field error if registering fails after the code, and reuses the verified token', async () => {
+      authApi.sendSignupCode.mockResolvedValue({ resendAfterSeconds: 60, expiresInSeconds: 600 });
+      authApi.verifySignupCode.mockResolvedValue({ verificationToken: 'tok-1', expiresInSeconds: 1800 });
+      authApi.register
+        .mockImplementationOnce(() => Promise.reject(new ApiError(400, 'Request validation failed', { password: 'Password is too common' })))
+        .mockResolvedValueOnce({});
+      renderRoute(<RegisterPage />, { path: '/register' });
+
+      await fill();
+      await userEvent.type(await screen.findByLabelText('Verification code'), '123456');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify and create account' }));
+
+      expect(await screen.findByText('Password is too common')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send verification code' })).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
+      await waitFor(() => expect(authApi.register).toHaveBeenCalledTimes(2));
+      expect(authApi.sendSignupCode).toHaveBeenCalledTimes(1);
+      expect(authApi.verifySignupCode).toHaveBeenCalledTimes(1);
+      expect(authApi.register).toHaveBeenLastCalledWith(
+        { name: 'Asha Rao', email: 'asha@example.com', password: 'Secret#123', verificationToken: 'tok-1' });
     });
 
     it('shows a wrong-code error and never registers', async () => {
