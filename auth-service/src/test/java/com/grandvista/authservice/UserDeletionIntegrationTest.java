@@ -55,6 +55,7 @@ class UserDeletionIntegrationTest {
         @Override public boolean isConfigured() { return true; }
         @Override public void sendCode(String toEmail, String code, Duration validFor) { }
         @Override public void sendAccountDeleted(String toEmail) { deletedNotices.add(toEmail); }
+        @Override public void sendPasswordResetCode(String toEmail, String code, Duration validFor) { }
     }
 
     @TestConfiguration

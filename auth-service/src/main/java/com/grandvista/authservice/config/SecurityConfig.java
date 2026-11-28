@@ -40,7 +40,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // ---- public ----
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login",
-                                "/auth/register/send-code", "/auth/register/verify-code").permitAll()
+                                "/auth/register/send-code", "/auth/register/verify-code",
+                                "/auth/password/forgot", "/auth/password/reset").permitAll()
                         .requestMatchers(HttpMethod.GET, "/auth/register/config").permitAll()
                         // review demo login: the service itself answers 403 unless DEMO_MODE_ENABLED=true
                         .requestMatchers(HttpMethod.GET, "/auth/demo/accounts").permitAll()

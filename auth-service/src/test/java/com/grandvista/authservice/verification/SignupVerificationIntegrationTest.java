@@ -39,6 +39,8 @@ class SignupVerificationIntegrationTest {
 
     static class FakeMailer implements VerificationMailer {
         @Override public void sendAccountDeleted(String toEmail) { }
+        @Override public void sendPasswordResetCode(String toEmail, String code, Duration validFor) { resetCodes.add(code); }
+        final List<String> resetCodes = new ArrayList<>();
         volatile boolean configured = true;
         final List<String> codes = new ArrayList<>();
         @Override public boolean isConfigured() { return configured; }

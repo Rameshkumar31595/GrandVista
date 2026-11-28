@@ -109,6 +109,20 @@ class GatewaySecurityIntegrationTest {
     }
 
     @Test
+    void passwordResetEndpointsArePublicButSiblingsStayProtected() {
+        client.post().uri("/api/auth/password/forgot").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"email\":\"a@example.com\"}").exchange()
+                .expectStatus().value(status -> assertThat(status).isNotIn(401, 403));
+        client.post().uri("/api/auth/password/reset").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"email\":\"a@example.com\",\"code\":\"123456\",\"newPassword\":\"NewPass456\"}").exchange()
+                .expectStatus().value(status -> assertThat(status).isNotIn(401, 403));
+
+        client.get().uri("/api/auth/password/reset").exchange().expectStatus().isUnauthorized();
+        client.post().uri("/api/auth/password/other").exchange().expectStatus().isUnauthorized();
+        client.post().uri("/api/auth/password").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
     void signupVerificationEndpointsArePublicButSiblingsStayProtected() {
         client.get().uri("/api/auth/register/config").exchange()
                 .expectStatus().value(status -> assertThat(status).isNotIn(401, 403));

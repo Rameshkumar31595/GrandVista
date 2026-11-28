@@ -350,4 +350,27 @@ describe('LoginPage', () => {
       expect(sessionStorage.getItem('grandvista.demoAccessCode')).toBeNull();
     });
   });
+
+  it('links to the forgot-password page', async () => {
+    renderRoute(<LoginPage />, { path: '/login' });
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot-password');
+  });
+
+  it('can show and hide the typed password, and still signs in with it', async () => {
+    login.mockResolvedValue({ role: 'ROLE_USER' });
+    renderRoute(<LoginPage />, { path: '/login' });
+    await userEvent.type(screen.getByLabelText('Email'), 'asha@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'Secret#123');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');
+    await userEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'text');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(login).toHaveBeenCalledWith('asha@example.com', 'Secret#123');
+  });
+
+  it('shows the session-expired notice that the auth context provides', () => {
+    useAuth.mockReturnValue({ login, demoLogin, notice: 'Your session has expired. Please log in again.', clearNotice });
+    renderRoute(<LoginPage />, { path: '/login' });
+    expect(screen.getByRole('status')).toHaveTextContent('Your session has expired. Please log in again.');
+  });
 });

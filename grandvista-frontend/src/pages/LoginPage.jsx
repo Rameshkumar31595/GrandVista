@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { authApi } from '../api/endpoints';
 import { Alert } from '../components/common';
+import PasswordInput from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
 
 // Public deployments: the reviewer access code lives only in this browser tab (sessionStorage), never in the build.
@@ -128,6 +129,7 @@ export default function LoginPage() {
         <p className="muted">Sign in to book and manage your stays.</p>
         <Alert type="info" onClose={clearNotice}>{notice}</Alert>
         <Alert>{error}</Alert>
+        {location.state?.passwordReset && <Alert type="success">Password updated. Please sign in with your new password.</Alert>}
         {location.state?.registered && <Alert type="success">Account created. Please sign in.</Alert>}
 
         {showDemo && (
@@ -204,12 +206,13 @@ export default function LoginPage() {
             </label>
             <label>
               Password
-              <input type="password" autoComplete="current-password" value={form.password}
+              <PasswordInput autoComplete="current-password" value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })} required />
             </label>
             <button className="btn btn-primary btn-block" type="submit" disabled={submitting}>
               {submitting ? 'Signing in…' : 'Sign in'}
             </button>
+            <p className="small center"><Link to="/forgot-password">Forgot password?</Link></p>
             <p className="small center">New to GrandVista? <Link to="/register">Create an account</Link></p>
           </form>
         )}

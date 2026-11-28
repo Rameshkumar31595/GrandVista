@@ -13,4 +13,7 @@ public interface VerificationMailer {
 
     /** Tells a person their account was deleted. Throws a RuntimeException if the mail could not be handed over. */
     void sendAccountDeleted(String toEmail);
+
+    /** Sends the 6-digit code for a forgotten password. Throws a RuntimeException if the mail could not be handed over. Must never log the code. */
+    void sendPasswordResetCode(String toEmail, String code, Duration validFor);
 }

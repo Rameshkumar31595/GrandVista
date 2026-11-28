@@ -36,6 +36,7 @@ class EmailVerificationServiceTest {
     /** Test mailer: remembers the last code so tests can use it. */
     static class FakeMailer implements VerificationMailer {
         @Override public void sendAccountDeleted(String toEmail) { }
+        @Override public void sendPasswordResetCode(String toEmail, String code, Duration validFor) { }
         boolean configured = true;
         boolean failing = false;
         final List<String> codes = new ArrayList<>();
