@@ -58,13 +58,12 @@ public class SmtpVerificationMailer implements VerificationMailer {
         message.setText("""
                 Hello,
 
-                We received a request to reset your GrandVista password.
+                Use this code to reset your GrandVista password:
+                %s
 
-                Your password reset code is: %s
+                The code expires in %d minutes. Enter it on the reset page with your new password.
 
-                It is valid for %d minutes. Enter it on the reset page together with your new password.
-
-                If you did not ask for this, you can ignore this email. Your password stays the same.
+                If you didn't request a reset, ignore this email. Your password won't change.
                 """.formatted(code, validFor.toMinutes()));
         return message;
     }
