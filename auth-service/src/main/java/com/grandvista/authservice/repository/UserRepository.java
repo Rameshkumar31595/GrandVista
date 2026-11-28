@@ -19,4 +19,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     /** Admin list: soft-deleted accounts are hidden. */
     java.util.List<User> findAllByDeletedAtIsNull(org.springframework.data.domain.Sort sort);
+
+    /** Undo a started delete only if nobody changed the marker since (compare-and-set on the timestamp). */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(
+            "update User u set u.deletedAt = null where u.id = :id and u.deletedAt = :marker")
+    int clearDeletedAt(@org.springframework.data.repository.query.Param("id") Long id,
+                       @org.springframework.data.repository.query.Param("marker") java.time.Instant marker);
 }

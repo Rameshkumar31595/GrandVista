@@ -25,11 +25,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = {PaymentController.class, InternalPaymentController.class},
         properties = "grandvista.internal.api-key=test-internal-key")
-@Import({SecurityConfig.class, SecurityErrorWriter.class})
+@Import({PaymentSecurityTest.TestClock.class, SecurityConfig.class, SecurityErrorWriter.class})
 class PaymentSecurityTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private com.grandvista.paymentservice.security.AuthStatusClient authStatusClient;
+
+    @org.junit.jupiter.api.BeforeEach
+    void accountsAreActive() {
+        org.mockito.Mockito.when(authStatusClient.fetch(org.mockito.ArgumentMatchers.anyLong())).thenAnswer(inv ->
+                new com.grandvista.paymentservice.security.AccountStatus(true, false, (Long) inv.getArgument(0) == 900L ? "ROLE_ADMIN" : "ROLE_USER"));
+    }
 
     @MockitoBean
     private PaymentService paymentService;
@@ -43,9 +52,9 @@ class PaymentSecurityTest {
 
     @Test
     void listingAllPaymentsRequiresAdmin() throws Exception {
-        mockMvc.perform(get("/payments").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+        mockMvc.perform(get("/payments").with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/payments").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+        mockMvc.perform(get("/payments").with(jwt().jwt(j -> j.subject("900").claim("roles", java.util.List.of("ROLE_ADMIN"))).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk());
     }
 
@@ -54,7 +63,7 @@ class PaymentSecurityTest {
         mockMvc.perform(post("/internal/payments").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"bookingId":1,"amount":100,"method":"UPI"}""")
-                        .with(jwt().jwt(j -> j.subject("7")).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                        .with(jwt().jwt(j -> j.subject("7").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden());
     }
 
@@ -90,9 +99,15 @@ class PaymentSecurityTest {
                         .header("X-Internal-Api-Key", "test-internal-key")
                         .content("""
                                 {"bookingId":1,"amount":-5}""")
-                        .with(jwt().jwt(j -> j.subject("7")).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                        .with(jwt().jwt(j -> j.subject("7").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.amount").exists())
                 .andExpect(jsonPath("$.validationErrors.method").exists());
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class TestClock {
+        @org.springframework.context.annotation.Bean
+        java.time.Clock clock() { return java.time.Clock.systemUTC(); }
     }
 }

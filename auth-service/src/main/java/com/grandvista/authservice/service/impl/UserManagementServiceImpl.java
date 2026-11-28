@@ -1,6 +1,10 @@
 package com.grandvista.authservice.service.impl;
 
+import com.grandvista.authservice.client.BookingGate;
 import com.grandvista.authservice.demo.DemoAccessGuard;
+import com.grandvista.authservice.verification.EmailVerificationRepository;
+import org.springframework.transaction.support.TransactionOperations;
+import java.time.Instant;
 import com.grandvista.authservice.demo.DemoAccount;
 import com.grandvista.authservice.dto.UpdateRoleRequest;
 import com.grandvista.authservice.dto.UpdateUserRequest;
@@ -30,18 +34,29 @@ public class UserManagementServiceImpl implements UserManagementService {
     private final UserRepository userRepository;
     private final DemoAccessGuard demoAccessGuard;
     private final PasswordEncoder passwordEncoder;
+    private final BookingGate bookingGate;
+    private final EmailVerificationRepository verificationRepository;
+    private final TransactionOperations tx;
+    private final com.grandvista.authservice.verification.VerificationMailer mailer;
 
     public UserManagementServiceImpl(UserRepository userRepository, DemoAccessGuard demoAccessGuard,
-                                     PasswordEncoder passwordEncoder) {
+                                     PasswordEncoder passwordEncoder, BookingGate bookingGate,
+                                     EmailVerificationRepository verificationRepository, TransactionOperations tx,
+                                     com.grandvista.authservice.verification.VerificationMailer mailer) {
         this.userRepository = userRepository;
         this.demoAccessGuard = demoAccessGuard;
         this.passwordEncoder = passwordEncoder;
+        this.bookingGate = bookingGate;
+        this.verificationRepository = verificationRepository;
+        this.tx = tx;
+        this.mailer = mailer;
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<UserResponse> listUsers() {
-        return userRepository.findAllByDeletedAtIsNull(Sort.by("id")).stream().map(UserResponse::from).toList();
+        // Includes accounts whose deletion was started but not finished, so an administrator can complete it.
+        return userRepository.findAll(Sort.by("id")).stream().map(UserResponse::from).toList();
     }
 
     @Override
@@ -88,23 +103,77 @@ public class UserManagementServiceImpl implements UserManagementService {
         return UserResponse.from(user);
     }
 
+    /**
+     * Permanently deletes a regular user's account (the row is removed from the auth database).
+     * <ol>
+     *   <li>Validate and mark the account as being deleted (committed): login and the other services' account check
+     *       refuse it from now on.</li>
+     *   <li>Ask the Booking Service to close the user's booking gate. It refuses ("blocked") while the user has an
+     *       open booking, otherwise it makes new bookings impossible for good. The call is idempotent.</li>
+     *   <li>Blocked: undo the marker (compare-and-set) and tell the admin. Gate closed: remove the row and the
+     *       e-mail's pending verification rows.</li>
+     * </ol>
+     * If the Booking Service cannot be asked or the final removal fails, the marker stays: the account remains
+     * locked and visible as "deletion pending", and calling delete again finishes the job.
+     */
     @Override
-    @Transactional
-    public void deleteUser(Long targetUserId, Long actingAdminId) {
+    public boolean deleteUser(Long targetUserId, Long actingAdminId) {
         if (targetUserId.equals(actingAdminId)) {
             // Prevents an administrator from accidentally locking themselves out.
             throw new BusinessRuleException("Administrators cannot delete their own account");
         }
-        User user = findActiveUser(targetUserId);
-        rejectReservedAccount(user, "deleted");
-        rejectDemoAdminTouchingAdmin(user, actingAdminId, "delete");
-        if (user.getRole() == Role.ROLE_ADMIN
-                && userRepository.countByRoleAndDeletedAtIsNull(Role.ROLE_ADMIN) <= 1) {
-            throw new BusinessRuleException("Cannot delete the last administrator");
+        Instant marker = tx.execute(status -> {
+            User user = userRepository.findById(targetUserId)
+                    .orElseThrow(() -> new ResourceNotFoundException("User " + targetUserId + " not found"));
+            rejectReservedAccount(user, "deleted");
+            rejectDemoAdminTouchingAdmin(user, actingAdminId, "delete");
+            if (user.getRole() == Role.ROLE_ADMIN) {
+                throw new BusinessRuleException(
+                        "Administrator accounts cannot be deleted here. Change the role to user first.");
+            }
+            if (!user.isDeleted()) {
+                user.softDelete();
+                userRepository.saveAndFlush(user);
+                log.info("Admin id={} started deleting user id={}", actingAdminId, targetUserId);
+            } else {
+                log.info("Admin id={} resumes deleting user id={}", actingAdminId, targetUserId);
+            }
+            return user.getDeletedAt();
+        });
+
+        BookingGate.GateResult gate = bookingGate.closeIfNoOpenBookings(targetUserId);
+        if (!gate.closed()) {
+            int restored = tx.execute(status -> userRepository.clearDeletedAt(targetUserId, marker));
+            log.info("Admin id={} delete of user id={} refused: {} open booking(s); restored={}", actingAdminId,
+                    targetUserId, gate.openBookings(), restored);
+            throw new BusinessRuleException("This user has " + gate.openBookings()
+                    + " active or upcoming booking(s). Cancel them or wait until the stays are over before deleting.");
         }
-        // Soft delete: the row stays so bookings/payments in the other services keep their user id.
-        user.softDelete();
-        log.info("Admin id={} deleted (soft) user id={}", actingAdminId, targetUserId);
+
+        String deletedEmail = tx.execute(status -> {
+            User user = userRepository.findById(targetUserId).orElse(null);
+            if (user == null) {
+                return null;
+            }
+            String email = user.getEmail();
+            verificationRepository.deleteByEmail(email);
+            userRepository.delete(user);
+            return email;
+        });
+        log.info("Admin id={} deleted user id={} permanently", actingAdminId, targetUserId);
+        // The deletion is final and nothing about the person is kept, so the notice is sent once and never retried.
+        // Only the call that removed the row sends it, so a repeated request cannot mail the address twice.
+        if (deletedEmail == null) {
+            return false;
+        }
+        try {
+            mailer.sendAccountDeleted(deletedEmail);
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("Account-deleted notice for user id={} could not be sent ({})", targetUserId,
+                    ex.getClass().getSimpleName());
+            return false;
+        }
     }
 
     private User findActiveUser(Long targetUserId) {

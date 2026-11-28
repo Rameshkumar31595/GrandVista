@@ -12,6 +12,8 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
 
     Optional<EmailVerification> findByEmail(String email);
 
+    void deleteByEmail(String email);
+
     /** Row lock: two concurrent attempts on the same address are serialised, so limits cannot be raced. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from EmailVerification v where v.email = :email")

@@ -95,6 +95,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(readOnly = true)
     public UserResponse getCurrentUser(Long userId) {
         return userRepository.findById(userId)
+                .filter(user -> !user.isDeleted())
                 .map(UserResponse::from)
                 .orElseThrow(() -> new ResourceNotFoundException("User account no longer exists"));
     }

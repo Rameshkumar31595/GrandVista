@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = {RoomController.class, HotelController.class, PricingRuleController.class,
         InternalHoldController.class},
         properties = "grandvista.internal.api-key=test-internal-key")
-@Import({SecurityConfig.class, SecurityErrorWriter.class})
+@Import({RoomSecurityTest.TestClock.class, SecurityConfig.class, SecurityErrorWriter.class})
 class RoomSecurityTest {
 
     private static final String ROOM_JSON = """
@@ -41,6 +41,15 @@ class RoomSecurityTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private com.grandvista.roomservice.security.AuthStatusClient authStatusClient;
+
+    @org.junit.jupiter.api.BeforeEach
+    void accountsAreActive() {
+        org.mockito.Mockito.when(authStatusClient.fetch(org.mockito.ArgumentMatchers.anyLong())).thenAnswer(inv ->
+                new com.grandvista.roomservice.security.AccountStatus(true, false, (Long) inv.getArgument(0) == 900L ? "ROLE_ADMIN" : "ROLE_USER"));
+    }
 
     @MockitoBean
     private RoomService roomService;
@@ -71,14 +80,14 @@ class RoomSecurityTest {
     @Test
     void creatingRoomAsUserReturns403() throws Exception {
         mockMvc.perform(post("/rooms").contentType(MediaType.APPLICATION_JSON).content(ROOM_JSON)
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                        .with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void creatingRoomAsAdminIsAllowed() throws Exception {
         mockMvc.perform(post("/rooms").contentType(MediaType.APPLICATION_JSON).content(ROOM_JSON)
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                        .with(jwt().jwt(j -> j.subject("900").claim("roles", java.util.List.of("ROLE_ADMIN"))).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isCreated());
     }
 
@@ -87,7 +96,7 @@ class RoomSecurityTest {
         mockMvc.perform(post("/rooms").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"hotelId":1,"roomNumber":"401","roomType":"SUITE","basePrice":-5,"capacity":0}""")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                        .with(jwt().jwt(j -> j.subject("900").claim("roles", java.util.List.of("ROLE_ADMIN"))).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.basePrice").exists())
                 .andExpect(jsonPath("$.validationErrors.capacity").exists());
@@ -95,20 +104,20 @@ class RoomSecurityTest {
 
     @Test
     void adminListingIsForbiddenForUsers() throws Exception {
-        mockMvc.perform(get("/rooms/all").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+        mockMvc.perform(get("/rooms/all").with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void pricingRulesRequireAdmin() throws Exception {
-        mockMvc.perform(get("/pricing-rules").with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+        mockMvc.perform(get("/pricing-rules").with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void internalEndpointRejectsCallerWithoutServiceKeyEvenWithValidJwt() throws Exception {
         mockMvc.perform(post("/internal/holds/1/release")
-                        .with(jwt().jwt(j -> j.subject("5")).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                        .with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("Internal endpoint: trusted service credentials required"));
     }
@@ -117,7 +126,7 @@ class RoomSecurityTest {
     void internalEndpointAcceptsServiceKeyPlusJwt() throws Exception {
         mockMvc.perform(post("/internal/holds/1/release")
                         .header("X-Internal-Api-Key", "test-internal-key")
-                        .with(jwt().jwt(j -> j.subject("5")).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                        .with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER"))).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isOk());
     }
 
@@ -145,5 +154,11 @@ class RoomSecurityTest {
         mockMvc.perform(post("/internal/holds/1/release").header("X-Internal-Api-Key", "test-internal-key")
                         .header("Authorization", "Bearer forged"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class TestClock {
+        @org.springframework.context.annotation.Bean
+        java.time.Clock clock() { return java.time.Clock.systemUTC(); }
     }
 }

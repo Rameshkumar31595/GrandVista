@@ -31,7 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = {AuthController.class, UserAdminController.class})
+@WebMvcTest(controllers = {AuthController.class, UserAdminController.class, InternalUserController.class},
+        properties = "grandvista.internal.api-key=test-internal-key")
 @Import({SecurityConfig.class, SecurityErrorWriter.class})
 class AuthControllerSecurityTest {
 
@@ -128,5 +129,43 @@ class AuthControllerSecurityTest {
         mockMvc.perform(post("/auth/register/verify-code").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"a@example.com\",\"code\":\"12\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void accountStatusNeedsTheServiceKey() throws Exception {
+        mockMvc.perform(get("/internal/users/5/status")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/internal/users/5/status").header("X-Internal-Api-Key", "wrong"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/internal/users/5/status")
+                        .with(jwt().jwt(j -> j.subject("1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void accountStatusWithTheServiceKeyReportsExistenceAndRole() throws Exception {
+        com.grandvista.authservice.entity.User user = org.mockito.Mockito.mock(com.grandvista.authservice.entity.User.class);
+        when(user.isDeleted()).thenReturn(false);
+        when(user.getRole()).thenReturn(Role.ROLE_USER);
+        when(userRepository.findById(5L)).thenReturn(java.util.Optional.of(user));
+        when(userRepository.findById(6L)).thenReturn(java.util.Optional.empty());
+        mockMvc.perform(get("/internal/users/5/status").header("X-Internal-Api-Key", "test-internal-key"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.exists").value(true))
+                .andExpect(jsonPath("$.deleted").value(false)).andExpect(jsonPath("$.role").value("ROLE_USER"));
+        mockMvc.perform(get("/internal/users/6/status").header("X-Internal-Api-Key", "test-internal-key"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.exists").value(false));
+    }
+
+    @Test
+    void onlyAdminsCanDeleteUsers() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/auth/users/5"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/auth/users/5")
+                        .with(jwt().jwt(j -> j.subject("7")).authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden());
+        verify(userManagementService, never()).deleteUser(any(), any());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/auth/users/5")
+                        .with(jwt().jwt(j -> j.subject("1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(true));
+        verify(userManagementService).deleteUser(5L, 1L);
     }
 }

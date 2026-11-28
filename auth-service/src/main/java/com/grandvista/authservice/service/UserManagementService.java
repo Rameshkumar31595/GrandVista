@@ -17,5 +17,6 @@ public interface UserManagementService {
 
     UserResponse updateUser(Long targetUserId, UpdateUserRequest request, Long actingAdminId);
 
-    void deleteUser(Long targetUserId, Long actingAdminId);
+    /** Returns true if the account-deleted notice was handed to the mail server (the deletion is final either way). */
+    boolean deleteUser(Long targetUserId, Long actingAdminId);
 }

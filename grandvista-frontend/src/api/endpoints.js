@@ -18,6 +18,7 @@ export const authApi = {
   me: () => apiRequest('/auth/me'),
   listUsers: () => apiRequest('/auth/users'),
   changeRole: (userId, role) => apiRequest(`/auth/users/${userId}/role`, { method: 'PATCH', body: { role } }),
+  deleteUser: (userId) => apiRequest(`/auth/users/${userId}`, { method: 'DELETE' }),
 };
 
 export const hotelApi = {

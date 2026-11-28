@@ -56,9 +56,12 @@ public class UserAdminController {
     }
 
     @DeleteMapping("/{userId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Delete a user account (soft delete: login blocked, history preserved)")
-    public void deleteUser(@PathVariable Long userId, @AuthenticationPrincipal Jwt jwt) {
-        userManagementService.deleteUser(userId, Long.valueOf(jwt.getSubject()));
+    @Operation(summary = "Permanently delete a regular user's account (refused while the user has active or upcoming "
+            + "bookings). Sends the person an account-deleted notice; emailNotified says whether it was handed to the mail server.")
+    public DeleteUserResponse deleteUser(@PathVariable Long userId, @AuthenticationPrincipal Jwt jwt) {
+        boolean notified = userManagementService.deleteUser(userId, Long.valueOf(jwt.getSubject()));
+        return new DeleteUserResponse(true, notified);
     }
+
+    public record DeleteUserResponse(boolean deleted, boolean emailNotified) { }
 }

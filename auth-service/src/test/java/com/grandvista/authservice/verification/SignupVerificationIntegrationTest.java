@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "grandvista.registration.email-verification.required=true",
         "grandvista.registration.email-verification.from=sender@example.com",
         "grandvista.jwt.secret=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYtYXV0aC10ZXN0",
+        "grandvista.internal.api-key=test-internal-key",
         "spring.datasource.url=jdbc:h2:mem:signup-verification;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
@@ -37,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SignupVerificationIntegrationTest {
 
     static class FakeMailer implements VerificationMailer {
+        @Override public void sendAccountDeleted(String toEmail) { }
         volatile boolean configured = true;
         final List<String> codes = new ArrayList<>();
         @Override public boolean isConfigured() { return configured; }

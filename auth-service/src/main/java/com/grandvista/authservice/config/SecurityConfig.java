@@ -1,6 +1,7 @@
 package com.grandvista.authservice.config;
 
 import com.grandvista.authservice.repository.UserRepository;
+import com.grandvista.authservice.security.InternalApiKeyFilter;
 import com.grandvista.authservice.security.JwtTokenProvider;
 import com.grandvista.authservice.security.SecurityErrorWriter;
 import org.springframework.context.annotation.Bean;
@@ -27,7 +28,9 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorWriter errorWriter,
-                                            JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
+                                            JwtAuthenticationConverter jwtAuthenticationConverter,
+                                            @org.springframework.beans.factory.annotation.Value("${grandvista.internal.api-key:}") String internalApiKey)
+            throws Exception {
         http
                 // Stateless REST API authenticated by bearer tokens: no session, no cookies, so CSRF does not apply.
                 .csrf(AbstractHttpConfigurer::disable)
@@ -45,10 +48,14 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // ---- service-to-service (internal API key) ----
+                        .requestMatchers("/internal/**").access(InternalApiKeyFilter.requireVerifiedKey())
                         // ---- admin ----
                         .requestMatchers("/auth/users/**").hasRole("ADMIN")
                         // ---- everything else needs a valid JWT ----
                         .anyRequest().authenticated())
+                .addFilterBefore(new InternalApiKeyFilter(internalApiKey, errorWriter),
+                        org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
                         .authenticationEntryPoint(errorWriter)
