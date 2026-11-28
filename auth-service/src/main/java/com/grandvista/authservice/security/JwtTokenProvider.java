@@ -22,7 +22,7 @@ import java.util.UUID;
  * <pre>
  * header : { "alg": "HS256" }
  * payload: { "iss": "grandvista-auth-service", "sub": "42", "email": "...", "name": "...",
- *            "roles": ["ROLE_USER"], "iat": ..., "exp": ..., "jti": "uuid" }
+ *            "roles": ["ROLE_USER"], "sv": 0, "iat": ..., "exp": ..., "jti": "uuid" }
  * </pre>
  * The subject is the numeric user id, which the other services use as the owner id
  * of bookings and payments.
@@ -31,6 +31,8 @@ import java.util.UUID;
 public class JwtTokenProvider {
 
     public static final String ROLES_CLAIM = "roles";
+    /** Session version the token was issued under; see {@code User#currentSessionVersion()}. */
+    public static final String SESSION_VERSION_CLAIM = "sv";
 
     private final JwtEncoder jwtEncoder;
     private final JwtProperties properties;
@@ -60,6 +62,7 @@ public class JwtTokenProvider {
                 .claim("email", user.getEmail())
                 .claim("name", user.getName())
                 .claim(ROLES_CLAIM, List.of(user.getRole().name()))
+                .claim(SESSION_VERSION_CLAIM, user.currentSessionVersion())
                 .build();
 
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();

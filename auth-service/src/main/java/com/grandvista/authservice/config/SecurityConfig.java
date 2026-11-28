@@ -29,6 +29,7 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorWriter errorWriter,
                                             JwtAuthenticationConverter jwtAuthenticationConverter,
+                                            com.grandvista.authservice.repository.UserRepository userRepository,
                                             @org.springframework.beans.factory.annotation.Value("${grandvista.internal.api-key:}") String internalApiKey)
             throws Exception {
         http
@@ -56,6 +57,8 @@ public class SecurityConfig {
                         // ---- everything else needs a valid JWT ----
                         .anyRequest().authenticated())
                 .addFilterBefore(new InternalApiKeyFilter(internalApiKey, errorWriter),
+                        org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new com.grandvista.authservice.security.PasswordChangedFilter(userRepository, errorWriter),
                         org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))

@@ -24,7 +24,8 @@ import java.util.function.Predicate;
  * Checks, on every request that carries a user JWT, that the account still exists and still has the role the
  * token claims. This is what makes deleting a user (or demoting an admin) take effect before the token expires.
  * <ul>
- *   <li>An answer is cached per user for at most {@code ttl} and never used after that.</li>
+ *   <li>An answer is cached per user for at most {@code ttl} and never used after that. The default ttl is 0 (every
+ *       request asks the Auth Service), so a password change signs old tokens out at once.</li>
  *   <li>Requests matching {@code alwaysFresh} skip the cache entirely.</li>
  *   <li>If the Auth Service cannot be asked and there is no fresh answer, the request is refused with 503
  *       (fail closed): a deleted or demoted account is never let through because the check was unavailable.</li>
@@ -97,7 +98,39 @@ public class AccountStatusFilter extends OncePerRequestFilter {
                     "Your account permissions changed, please sign in again", request.getRequestURI());
             return;
         }
+        if (status.sessionVersion() == null) {
+            log.warn("Auth Service answered without a session version: refusing request {} {}", request.getMethod(),
+                    request.getRequestURI());
+            errorWriter.write(response, HttpStatus.SERVICE_UNAVAILABLE,
+                    "Account check temporarily unavailable, please retry in a moment", request.getRequestURI());
+            return;
+        }
+        int tokenVersion;
+        try {
+            tokenVersion = tokenSessionVersion(jwtAuthentication);
+        } catch (RuntimeException ex) {
+            errorWriter.write(response, HttpStatus.UNAUTHORIZED, "JWT token is invalid or malformed",
+                    request.getRequestURI());
+            return;
+        }
+        if (tokenVersion != status.sessionVersion()) {
+            errorWriter.write(response, HttpStatus.UNAUTHORIZED,
+                    "Your password was changed, please sign in again", request.getRequestURI());
+            return;
+        }
         chain.doFilter(request, response);
+    }
+
+    /** The "sv" claim; a token issued before the feature has none and counts as 0. */
+    private static int tokenSessionVersion(JwtAuthenticationToken authentication) {
+        Object raw = authentication.getToken().getClaims().get("sv");
+        if (raw == null) {
+            return 0;
+        }
+        if (raw instanceof Number n && n.doubleValue() == n.intValue()) {
+            return n.intValue();
+        }
+        throw new IllegalArgumentException("bad session version claim");
     }
 
     private AccountStatus statusFor(long userId, boolean fresh) {

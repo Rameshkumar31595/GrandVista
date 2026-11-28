@@ -57,6 +57,9 @@ class PasswordResetIntegrationTest {
     @Autowired
     private FakeMailer mailer;
 
+    @Autowired
+    private com.grandvista.authservice.repository.UserRepository userRepository;
+
     private void send(String path, String body, int expected) throws Exception {
         mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().is(expected));
@@ -84,8 +87,8 @@ class PasswordResetIntegrationTest {
                         .content("{\"email\":\"nobody.here@example.com\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("If an account exists for this email, a reset code has been sent"));
-        assertThat(mailer.resetCodes).hasSize(1);
-        String code = mailer.resetCodes.get(0);
+        assertThat(mailer.resetCodes).isNotEmpty();
+        String code = mailer.resetCodes.get(mailer.resetCodes.size() - 1);
 
         // wrong code and weak password are refused and change nothing
         String wrong = code.equals("000000") ? "000001" : "000000";
@@ -104,6 +107,66 @@ class PasswordResetIntegrationTest {
         send("/auth/login", "{\"email\":\"meera.reset@example.com\",\"password\":\"OldPass123\"}", 401);
         send("/auth/password/reset", "{\"email\":\"meera.reset@example.com\",\"code\":\"" + code
                 + "\",\"newPassword\":\"Third789a\"}", 400);
+    }
+
+    private String loginToken(String email, String password) throws Exception {
+        return com.jayway.jsonpath.JsonPath.read(mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.accessToken");
+    }
+
+    private int meStatus(String token) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/auth/me")
+                .header("Authorization", "Bearer " + token)).andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    void resetRefusesEveryTokenIssuedBeforeItAndAcceptsLaterOnes() throws Exception {
+        String email = "kiran.sessions@example.com";
+        register(email, "OldPass123");
+        String oldToken1 = loginToken(email, "OldPass123");
+        String oldToken2 = loginToken(email, "OldPass123");
+        assertThat(meStatus(oldToken1)).isEqualTo(200);
+        assertThat(meStatus(oldToken2)).isEqualTo(200);
+
+        send("/auth/password/forgot", "{\"email\":\"" + email + "\"}", 200);
+        String code = mailer.resetCodes.get(mailer.resetCodes.size() - 1);
+        send("/auth/password/reset", "{\"email\":\"" + email + "\",\"code\":\"" + code
+                + "\",\"newPassword\":\"NewPass456\"}", 200);
+
+        // both old sessions are refused at once, many parallel requests included
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(16);
+        java.util.List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+        for (int i = 0; i < 32; i++) {
+            final String t = i % 2 == 0 ? oldToken1 : oldToken2;
+            results.add(pool.submit(() -> meStatus(t)));
+        }
+        for (java.util.concurrent.Future<Integer> f : results) {
+            assertThat(f.get(20, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(401);
+        }
+        pool.shutdownNow();
+
+        // the account-status answer the other services use shows the new version
+        Long id = userRepository.findByEmail(email).orElseThrow().getId();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/internal/users/" + id + "/status").header("X-Internal-Api-Key", "test-internal-key"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionVersion").value(1));
+
+        // a token issued right after the reset works, even in the same second
+        String newToken = loginToken(email, "NewPass456");
+        assertThat(meStatus(newToken)).isEqualTo(200);
+        // the old token stays refused for good
+        assertThat(meStatus(oldToken1)).isEqualTo(401);
+    }
+
+    @Test
+    void accountThatNeverChangedItsPasswordKeepsItsSessions() throws Exception {
+        String email = "lakshmi.nochange@example.com";
+        register(email, "OldPass123");
+        String token = loginToken(email, "OldPass123");
+        loginToken(email, "OldPass123");
+        assertThat(meStatus(token)).isEqualTo(200);
     }
 
     @Test

@@ -32,7 +32,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorWriter errorWriter,
                                             @Value("${grandvista.internal.api-key}") String internalApiKey,
                                             AuthStatusClient authStatusClient,
-                                            @Value("${grandvista.security.account-check-ttl:30s}") Duration accountCheckTtl,
+                                            @Value("${grandvista.security.account-check-ttl:0s}") Duration accountCheckTtl,
                                             Clock clock)
             throws Exception {
         http

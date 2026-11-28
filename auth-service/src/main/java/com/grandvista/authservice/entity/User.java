@@ -51,6 +51,14 @@ public class User {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /**
+     * Counts password changes (reset by e-mail, admin change). Every token carries the value it was issued under
+     * (claim "sv"); a token whose value differs from the account's current one is refused everywhere.
+     * Null (rows created before this column existed) means 0.
+     */
+    @Column(name = "session_version")
+    private Integer sessionVersion;
+
     protected User() {
         // required by JPA
     }
@@ -97,8 +105,14 @@ public class User {
         this.email = email;
     }
 
+    /** Changes the password and, as the same change, signs out every existing session. */
     public void setPassword(String password) {
         this.password = password;
+        this.sessionVersion = currentSessionVersion() + 1;
+    }
+
+    public int currentSessionVersion() {
+        return sessionVersion == null ? 0 : sessionVersion;
     }
 
     public Instant getDeletedAt() {
