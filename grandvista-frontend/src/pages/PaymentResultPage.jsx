@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { bookingApi } from '../api/endpoints';
-import { Alert, Loading, StatusBadge, formatDate, formatMoney } from '../components/common';
+import { Alert, Loading, StatusBadge, formatDate, formatDateTime, formatMoney } from '../components/common';
 import { isInFlight } from '../utils/bookingStatus';
 import { usePolling } from '../utils/usePolling';
 
@@ -37,6 +37,15 @@ export default function PaymentResultPage() {
   // booking on; keep asking until it does.
   usePolling(refresh, processing);
 
+  // The confirmation email is sent in the background a few seconds after payment: look for it twice, then stop.
+  const emailPending = Boolean(outcome) && outcome.booking.bookingStatus === 'CONFIRMED'
+    && !outcome.booking.confirmationEmailSentAt;
+  useEffect(() => {
+    if (!emailPending) return undefined;
+    const timers = [6000, 15000].map((delay) => setTimeout(refresh, delay));
+    return () => timers.forEach(clearTimeout);
+  }, [emailPending, refresh]);
+
   if (!outcome) return <div className="container section">{error ? <Alert>{error}</Alert> : <Loading />}</div>;
 
   const { booking } = outcome;
@@ -71,13 +80,18 @@ export default function PaymentResultPage() {
           {outcome.paymentStatus && <li><strong>Payment:</strong> <StatusBadge status={outcome.paymentStatus} /></li>}
           {booking.paymentReference && <li><strong>Transaction reference:</strong> <code>{booking.paymentReference}</code></li>}
           <li><strong>Hotel:</strong> {booking.hotelName}, room {booking.roomNumber}</li>
-          <li><strong>Stay:</strong> {formatDate(booking.checkIn)} → {formatDate(booking.checkOut)}</li>
+          <li><strong>Stay:</strong> {formatDate(booking.checkIn)} → {formatDate(booking.checkOut)}
+            {confirmed && booking.nights ? ` (${booking.nights} night${booking.nights === 1 ? '' : 's'}, ${booking.numberOfGuests} guest${booking.numberOfGuests === 1 ? '' : 's'})` : ''}</li>
           <li><strong>Amount:</strong> {formatMoney(booking.totalAmount)}</li>
+          {confirmed && booking.confirmationEmailSentAt && (
+            <li><strong>Confirmation email:</strong> sent {formatDateTime(booking.confirmationEmailSentAt)}</li>
+          )}
           {!confirmed && !processing && <li><strong>Reason:</strong> {booking.statusReason}</li>}
         </ul>
 
         <div className="actions center">
           <Link className="btn btn-primary" to="/my-bookings">My bookings</Link>
+          {confirmed && <button type="button" className="btn btn-outline" onClick={() => window.print()}>Print confirmation</button>}
           {unpaid && <Link className="btn btn-gold" to={`/bookings/${booking.bookingId}/pay`}>Pay again</Link>}
           {!confirmed && !processing && !unpaid && <Link className="btn btn-outline" to={`/rooms/${booking.roomId}`}>Try again</Link>}
         </div>

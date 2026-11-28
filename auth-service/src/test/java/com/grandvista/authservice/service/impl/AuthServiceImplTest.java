@@ -41,6 +41,8 @@ class AuthServiceImplTest {
     private AuthenticationManager authenticationManager;
     @Mock
     private JwtTokenProvider tokenProvider;
+    @Mock
+    private com.grandvista.authservice.verification.EmailVerificationService emailVerification;
 
     @InjectMocks
     private AuthServiceImpl authService;
@@ -103,5 +105,24 @@ class AuthServiceImplTest {
         assertThatThrownBy(() -> authService.login(new LoginRequest("asha@example.com", "Secret123")))
                 .isInstanceOf(InvalidCredentialsException.class);
         verify(tokenProvider, never()).issueToken(any(User.class));
+    }
+
+    @Test
+    void registerIsRefusedAndNothingSavedWhenVerificationTokenIsMissingOrInvalid() {
+        org.mockito.Mockito.doThrow(new com.grandvista.authservice.verification.InvalidVerificationException("no"))
+                .when(emailVerification).requireValidTokenAndConsume("asha@example.com", null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        authService.register(new RegisterRequest("Asha", "asha@example.com", "Secret123")))
+                .isInstanceOf(com.grandvista.authservice.verification.InvalidVerificationException.class);
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void registerPassesTheNormalizedEmailAndTokenToTheVerifier() {
+        when(passwordEncoder.encode("Secret123")).thenReturn("hash");
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        authService.register(new RegisterRequest("Asha", " Asha@Example.com ", "Secret123", "tok"));
+        verify(emailVerification).requireValidTokenAndConsume("asha@example.com", "tok");
     }
 }

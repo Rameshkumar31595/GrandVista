@@ -1,6 +1,7 @@
 package com.grandvista.bookingservice.controller;
 
 import com.grandvista.bookingservice.config.SecurityConfig;
+import com.grandvista.bookingservice.notification.BookingConfirmationNotifier;
 import com.grandvista.bookingservice.security.SecurityErrorWriter;
 import com.grandvista.bookingservice.service.BookingService;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,8 @@ class BookingSecurityTest {
 
     @MockitoBean
     private BookingService bookingService;
+    @MockitoBean
+    private BookingConfirmationNotifier confirmationNotifier;
     @MockitoBean
     private JwtDecoder jwtDecoder;
 

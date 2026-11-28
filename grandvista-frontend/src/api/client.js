@@ -11,7 +11,8 @@ export class ApiError extends Error {
   }
 }
 
-const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/demo/accounts', '/auth/demo/login']);
+const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/register/config',
+  '/auth/register/send-code', '/auth/register/verify-code', '/auth/demo/accounts', '/auth/demo/login']);
 
 let unauthorizedHandler = null;
 

@@ -45,6 +45,8 @@ class AuthControllerSecurityTest {
     @MockitoBean
     private UserRepository userRepository;
     @MockitoBean
+    private com.grandvista.authservice.verification.EmailVerificationService emailVerification;
+    @MockitoBean
     private JwtDecoder jwtDecoder;
 
     @Test
@@ -108,5 +110,23 @@ class AuthControllerSecurityTest {
         mockMvc.perform(get("/auth/users")
                         .with(jwt().jwt(j -> j.subject("1")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void signupVerificationEndpointsArePublic() throws Exception {
+        when(emailVerification.isRequired()).thenReturn(true);
+        when(emailVerification.isAvailable()).thenReturn(false);
+        mockMvc.perform(get("/auth/register/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailVerificationRequired").value(true))
+                .andExpect(jsonPath("$.emailVerificationAvailable").value(false));
+        when(emailVerification.sendCode("a@example.com")).thenReturn(
+                new com.grandvista.authservice.dto.CodeSentResponse("Verification code sent", 600, 60));
+        mockMvc.perform(post("/auth/register/send-code").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@example.com\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/auth/register/verify-code").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@example.com\",\"code\":\"12\"}"))
+                .andExpect(status().isBadRequest());
     }
 }

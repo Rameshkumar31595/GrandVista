@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { hotelApi } from '../../api/endpoints';
 import { Alert, FieldError, Loading } from '../../components/common';
+import Pagination, { usePagination } from '../../components/Pagination';
 
 const EMPTY = { name: '', city: '', state: '', country: 'India', address: '', description: '', starRating: 4 };
 
@@ -11,6 +12,7 @@ export default function AdminHotelsPage() {
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [message, setMessage] = useState(null);
+  const paging = usePagination(hotels, 10);
 
   const load = useCallback(() => hotelApi.list().then(setHotels).catch((err) => setError(err.message)), []);
   useEffect(() => { load(); }, [load]);
@@ -70,7 +72,7 @@ export default function AdminHotelsPage() {
           <table className="table">
             <thead><tr><th>#</th><th>Name</th><th>City</th><th>State</th><th>Stars</th><th /></tr></thead>
             <tbody>
-              {hotels.map((hotel) => (
+              {paging.pageItems.map((hotel) => (
                 <tr key={hotel.id}>
                   <td>{hotel.id}</td><td>{hotel.name}</td><td>{hotel.city}</td><td>{hotel.state}</td>
                   <td>{'★'.repeat(hotel.starRating)}</td>
@@ -79,6 +81,7 @@ export default function AdminHotelsPage() {
               ))}
             </tbody>
           </table>
+          <Pagination {...paging} onChange={paging.setPage} />
         </div>
       )}
     </div>

@@ -25,6 +25,14 @@ public record RegisterRequest(
         @Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
         @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d).+$",
                 message = "Password must contain at least one letter and one digit")
-        String password
+        String password,
+
+        /** Proof of e-mail ownership from /auth/register/verify-code. Required only when verification is switched on. */
+        @Size(max = 100, message = "Verification token is too long")
+        String verificationToken
 ) {
+    /** Keeps existing callers (and tests) that register without a token compiling. */
+    public RegisterRequest(String name, String email, String password) {
+        this(name, email, password, null);
+    }
 }

@@ -14,6 +14,7 @@ import com.grandvista.authservice.exception.ResourceNotFoundException;
 import com.grandvista.authservice.repository.UserRepository;
 import com.grandvista.authservice.security.JwtTokenProvider;
 import com.grandvista.authservice.service.AuthService;
+import com.grandvista.authservice.verification.EmailVerificationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -33,9 +34,12 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider tokenProvider;
+    private final EmailVerificationService emailVerification;
 
     public AuthServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                           AuthenticationManager authenticationManager, JwtTokenProvider tokenProvider) {
+                           AuthenticationManager authenticationManager, JwtTokenProvider tokenProvider,
+                           EmailVerificationService emailVerification) {
+        this.emailVerification = emailVerification;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
@@ -52,6 +56,9 @@ public class AuthServiceImpl implements AuthService {
         if (userRepository.existsByEmail(email)) {
             throw new DuplicateEmailException(email);
         }
+        // When signup e-mail verification is switched on this refuses any registration without a valid, single-use
+        // token for this address (no bypass). When it is off, nothing changes. The token is consumed in this transaction.
+        emailVerification.requireValidTokenAndConsume(email, request.verificationToken());
         // Role is fixed server-side: public registration can never create an administrator.
         User user = new User(request.name().trim(), email, passwordEncoder.encode(request.password()), Role.ROLE_USER);
         try {

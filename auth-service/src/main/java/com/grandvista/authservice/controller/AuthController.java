@@ -1,6 +1,12 @@
 package com.grandvista.authservice.controller;
 
 import com.grandvista.authservice.dto.AuthResponse;
+import com.grandvista.authservice.dto.CodeSentResponse;
+import com.grandvista.authservice.dto.SendCodeRequest;
+import com.grandvista.authservice.dto.VerificationTokenResponse;
+import com.grandvista.authservice.dto.VerifyCodeRequest;
+import com.grandvista.authservice.verification.EmailVerificationService;
+import java.util.Map;
 import com.grandvista.authservice.dto.LoginRequest;
 import com.grandvista.authservice.dto.RegisterRequest;
 import com.grandvista.authservice.dto.UserResponse;
@@ -24,9 +30,30 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final EmailVerificationService emailVerification;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, EmailVerificationService emailVerification) {
         this.authService = authService;
+        this.emailVerification = emailVerification;
+    }
+
+    @GetMapping("/register/config")
+    @Operation(summary = "Does sign-up need e-mail verification, and is it available right now?")
+    public Map<String, Boolean> registrationConfig() {
+        return Map.of("emailVerificationRequired", emailVerification.isRequired(),
+                "emailVerificationAvailable", emailVerification.isAvailable());
+    }
+
+    @PostMapping("/register/send-code")
+    @Operation(summary = "Step 1: e-mail a 6-digit code to the address being registered")
+    public CodeSentResponse sendCode(@Valid @RequestBody SendCodeRequest request) {
+        return emailVerification.sendCode(request.email());
+    }
+
+    @PostMapping("/register/verify-code")
+    @Operation(summary = "Step 2: check the code; returns a single-use token to send with the registration")
+    public VerificationTokenResponse verifyCode(@Valid @RequestBody VerifyCodeRequest request) {
+        return emailVerification.verifyCode(request.email(), request.code());
     }
 
     @PostMapping("/register")

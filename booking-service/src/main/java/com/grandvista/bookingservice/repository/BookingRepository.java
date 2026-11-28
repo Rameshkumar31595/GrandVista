@@ -41,4 +41,27 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                                      @Param("pending") BookingStatus pending,
                                      @Param("cancelled") BookingStatus cancelled,
                                      @Param("reason") String reason);
+
+    /** Ids of recently confirmed bookings whose confirmation email is still to be sent (sweep + recovery). */
+    @Query("""
+            select b.id from Booking b
+             where b.status = :status and b.confirmationEmailSentAt is null and b.guestEmail is not null
+               and coalesce(b.confirmationEmailAttempts, 0) < :maxAttempts and b.createdAt >= :since
+             order by b.id
+            """)
+    List<Long> findConfirmationEmailCandidates(@Param("status") BookingStatus status,
+                                               @Param("maxAttempts") int maxAttempts,
+                                               @Param("since") Instant since);
+
+    /** Ids of recently cancelled bookings (paid or unpaid) whose guest still has to be told. */
+    @Query("""
+            select b.id from Booking b
+             where b.status = :status and b.cancellationEmailSentAt is null
+               and b.guestEmail is not null and coalesce(b.cancellationEmailAttempts, 0) < :maxAttempts
+               and b.updatedAt >= :since
+             order by b.id
+            """)
+    List<Long> findCancellationEmailCandidates(@Param("status") BookingStatus status,
+                                               @Param("maxAttempts") int maxAttempts,
+                                               @Param("since") Instant since);
 }

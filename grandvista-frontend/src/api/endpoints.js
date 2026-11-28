@@ -8,6 +8,9 @@ const demoHeaders = (accessCode) => (accessCode ? { 'X-Demo-Access-Code': access
 
 export const authApi = {
   register: (data) => apiRequest('/auth/register', { method: 'POST', body: data }),
+  registrationConfig: () => apiRequest('/auth/register/config'),
+  sendSignupCode: (email) => apiRequest('/auth/register/send-code', { method: 'POST', body: { email } }),
+  verifySignupCode: (email, code) => apiRequest('/auth/register/verify-code', { method: 'POST', body: { email, code } }),
   login: (data) => apiRequest('/auth/login', { method: 'POST', body: data }),
   demoAccounts: (accessCode) => apiRequest('/auth/demo/accounts', { headers: demoHeaders(accessCode) }),
   demoLogin: (accountId, accessCode) => apiRequest('/auth/demo/login',

@@ -109,6 +109,22 @@ class GatewaySecurityIntegrationTest {
     }
 
     @Test
+    void signupVerificationEndpointsArePublicButSiblingsStayProtected() {
+        client.get().uri("/api/auth/register/config").exchange()
+                .expectStatus().value(status -> assertThat(status).isNotIn(401, 403));
+        client.post().uri("/api/auth/register/send-code").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"email\":\"a@example.com\"}").exchange()
+                .expectStatus().value(status -> assertThat(status).isNotIn(401, 403));
+        client.post().uri("/api/auth/register/verify-code").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"email\":\"a@example.com\",\"code\":\"123456\"}").exchange()
+                .expectStatus().value(status -> assertThat(status).isNotIn(401, 403));
+
+        client.post().uri("/api/auth/register/config").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/auth/register/send-code").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/auth/register/anything-else").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
     void demoLoginEndpointsAreReachableWithoutATokenButNothingElseUnderThem() {
         // passes gateway security -> 503 (no auth-service instance in this test), never 401/403
         client.get().uri("/api/auth/demo/accounts").exchange()
