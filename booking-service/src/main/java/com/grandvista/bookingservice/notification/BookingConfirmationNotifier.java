@@ -203,11 +203,11 @@ public class BookingConfirmationNotifier implements DisposableBean {
         String name = guestName == null || guestName.isBlank() ? "Guest" : guestName.trim();
         // The wording follows what the system actually recorded. "Refunded" is only said when the refund step finished.
         String headline = switch (kind) {
-            case REFUNDED -> "Your booking has been cancelled and the simulated payment of %s %s has been marked as refunded. GrandVista is a demo project: no real money was charged or returned."
+            case REFUNDED -> "Your booking has been cancelled and the simulated payment of %s %s has been marked as refunded, and no real money was charged or returned."
                     .formatted(b.currency(), b.totalAmount());
             case NO_PAYMENT -> "Your booking has been cancelled. No payment was taken for it.";
             case OTHER -> "Your booking has been cancelled. No refund was issued through this cancellation. "
-                    + "GrandVista is a demo project with simulated payments, so no real money was charged.";
+                    + "Payments on GrandVista are simulated, so no real money was charged.";
         };
         boolean showReference = kind != CancellationKind.NO_PAYMENT;
         message.setText("""
@@ -252,9 +252,7 @@ public class BookingConfirmationNotifier implements DisposableBean {
         message.setText("""
                 Hello %s,
 
-                Your booking is confirmed.
-
-                GrandVista is a demo project: the payment below was simulated and no real money was charged.
+                We're glad to see you on board! Your booking is confirmed.
 
                 Booking number: %d
                 Hotel: %s
@@ -262,10 +260,10 @@ public class BookingConfirmationNotifier implements DisposableBean {
                 Check-in: %s
                 Check-out: %s (%d night(s))
                 Guests: %d
-                Amount (simulated payment): %s %s
+                Amount (simulated payment, no real money was charged): %s %s
                 Payment reference: %s
 
-                Thank you for choosing GrandVista.
+                Thank you for choosing GrandVista. We look forward to your stay.
                 """.formatted(name, b.bookingId(), b.hotelName(), b.roomNumber(), b.roomType(), b.checkIn(),
                 b.checkOut(), b.nights(), b.numberOfGuests(), b.currency(), b.totalAmount(),
                 b.paymentReference() == null ? "-" : b.paymentReference()));

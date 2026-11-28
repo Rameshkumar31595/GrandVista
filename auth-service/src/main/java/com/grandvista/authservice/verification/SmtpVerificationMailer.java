@@ -40,6 +40,8 @@ public class SmtpVerificationMailer implements VerificationMailer {
         message.setText("""
                 Hello,
 
+                Welcome to GrandVista! We're glad to see you on board.
+
                 Your GrandVista verification code is: %s
 
                 It is valid for %d minutes. Enter it on the sign-up page to confirm this email address.
