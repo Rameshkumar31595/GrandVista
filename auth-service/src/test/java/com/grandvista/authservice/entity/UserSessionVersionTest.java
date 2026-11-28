@@ -12,11 +12,10 @@ class UserSessionVersionTest {
     }
 
     @Test
-    void everyPasswordChangeMovesTheVersionUp() {
+    void settingThePasswordAloneDoesNotTouchTheVersion() {
+        // the version only moves through UserRepository#bumpSessionVersion, so a stale entity can never overwrite it
         User u = new User("Asha", "asha@example.com", "hash", Role.ROLE_USER);
         u.setPassword("h2");
-        assertThat(u.currentSessionVersion()).isEqualTo(1);
-        u.setPassword("h3");
-        assertThat(u.currentSessionVersion()).isEqualTo(2);
+        assertThat(u.currentSessionVersion()).isZero();
     }
 }

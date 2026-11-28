@@ -149,6 +149,7 @@ public class PasswordResetService {
             }
             user.setPassword(passwordEncoder.encode(newPassword));
             userRepository.saveAndFlush(user);
+            userRepository.bumpSessionVersion(user.getId()); // signs out every existing session, same transaction
             reset.invalidateCode();
             repository.saveAndFlush(reset);
             return true;

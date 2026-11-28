@@ -169,6 +169,41 @@ class PasswordResetIntegrationTest {
         assertThat(meStatus(token)).isEqualTo(200);
     }
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager txManager;
+
+    @Test
+    void concurrentPasswordChangesNeverLoseASessionVersionIncrement() throws Exception {
+        String email = "nikhil.race@example.com";
+        register(email, "OldPass123");
+        Long id = userRepository.findByEmail(email).orElseThrow().getId();
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(txManager);
+        int threads = 20;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            fs.add(pool.submit(() -> {
+                start.await();
+                // like a reset or admin change: edit the password on a loaded entity, then bump, one transaction
+                tx.executeWithoutResult(st -> {
+                    com.grandvista.authservice.entity.User u = userRepository.findById(id).orElseThrow();
+                    u.setPassword(u.getPassword());
+                    userRepository.saveAndFlush(u);
+                    userRepository.bumpSessionVersion(id);
+                });
+                return null;
+            }));
+        }
+        start.countDown();
+        for (java.util.concurrent.Future<?> f : fs) {
+            f.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        pool.shutdownNow();
+        assertThat(userRepository.findById(id).orElseThrow().currentSessionVersion()).isEqualTo(threads);
+    }
+
     @Test
     void malformedRequestsAreRejectedAndFeatureFailsClosedWithoutMail() throws Exception {
         send("/auth/password/forgot", "{\"email\":\"not-an-email\"}", 400);

@@ -110,4 +110,18 @@ class PaymentSecurityTest {
         @org.springframework.context.annotation.Bean
         java.time.Clock clock() { return java.time.Clock.systemUTC(); }
     }
+
+    // ---- password change signs old tokens out through the real security chain
+    @Test
+    void tokenIssuedBeforeAPasswordChangeIsRefusedOnTheNextRequestAndANewOneIsNot() throws Exception {
+        org.mockito.Mockito.when(authStatusClient.fetch(org.mockito.ArgumentMatchers.anyLong())).thenAnswer(inv ->
+                new com.grandvista.paymentservice.security.AccountStatus(true, false, "ROLE_USER", 1)); // the password was changed once
+        mockMvc.perform(get("/payments/my").with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER")).claim("sv", 0))
+                        .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Your password was changed, please sign in again"));
+        mockMvc.perform(get("/payments/my").with(jwt().jwt(j -> j.subject("5").claim("roles", java.util.List.of("ROLE_USER")).claim("sv", 1))
+                        .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(result -> org.junit.jupiter.api.Assertions.assertNotEquals(401, result.getResponse().getStatus()));
+    }
 }

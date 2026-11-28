@@ -98,6 +98,7 @@ public class UserManagementServiceImpl implements UserManagementService {
         user.setEmail(email);
         if (request.password() != null) {
             user.setPassword(passwordEncoder.encode(request.password()));
+            userRepository.bumpSessionVersion(user.getId()); // signs out the user's existing sessions
         }
         log.info("Admin id={} updated profile of user id={}", actingAdminId, targetUserId);
         return UserResponse.from(user);

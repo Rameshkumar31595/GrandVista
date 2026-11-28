@@ -26,4 +26,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
             "update User u set u.deletedAt = null where u.id = :id and u.deletedAt = :marker")
     int clearDeletedAt(@org.springframework.data.repository.query.Param("id") Long id,
                        @org.springframework.data.repository.query.Param("marker") java.time.Instant marker);
+
+    /**
+     * Signs out every existing session of the user: one atomic increment inside the database (no read-modify-write),
+     * so concurrent password changes each count. Call in the same transaction as the password change.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @org.springframework.data.jpa.repository.Query(
+            "update User u set u.sessionVersion = coalesce(u.sessionVersion, 0) + 1 where u.id = :id")
+    int bumpSessionVersion(@org.springframework.data.repository.query.Param("id") Long id);
 }
