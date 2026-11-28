@@ -43,10 +43,10 @@ public class User {
     private Instant updatedAt;
 
     /**
-     * Soft-delete marker, set when an administrator deletes the account. The row is deliberately
-     * kept: bookings and payments in the other services reference this user id, so a hard delete
-     * would orphan their historical records. Deleted accounts cannot log in and are hidden from
-     * the admin user list.
+     * Deletion-in-progress marker. An administrator's delete first sets it (login and the account check refuse the
+     * user at once), then asks the Booking Service to close the user's gate, then removes the row for good.
+     * A row that still carries the marker is a delete that was started and not finished; it stays in the admin
+     * list so the delete can be completed.
      */
     @Column(name = "deleted_at")
     private Instant deletedAt;
@@ -110,7 +110,13 @@ public class User {
     }
 
     public void softDelete() {
-        this.deletedAt = Instant.now();
+        // Microseconds: exactly what the database stores, so the compare-and-set in clearDeletedAt matches.
+        this.deletedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    }
+
+    /** Undo {@link #softDelete()}; only used when a delete is refused after it was started. */
+    public void restore() {
+        this.deletedAt = null;
     }
 
     public Role getRole() {

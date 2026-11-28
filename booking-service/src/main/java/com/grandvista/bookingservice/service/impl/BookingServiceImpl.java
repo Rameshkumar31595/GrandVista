@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.grandvista.bookingservice.service.UserDeletionGateService;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -80,16 +81,18 @@ public class BookingServiceImpl implements BookingService {
     private final BookingProperties properties;
     private final Clock clock;
     private final TransactionTemplate tx;
+    private final UserDeletionGateService userGates;
 
     public BookingServiceImpl(BookingRepository bookingRepository, RoomServiceClient roomClient,
                               PaymentServiceClient paymentClient, BookingProperties properties, Clock clock,
-                              TransactionTemplate transactionTemplate) {
+                              TransactionTemplate transactionTemplate, UserDeletionGateService userGates) {
         this.bookingRepository = bookingRepository;
         this.roomClient = roomClient;
         this.paymentClient = paymentClient;
         this.properties = properties;
         this.clock = clock;
         this.tx = transactionTemplate;
+        this.userGates = userGates;
     }
 
     // ------------------------------------------------------------------ create
@@ -97,6 +100,8 @@ public class BookingServiceImpl implements BookingService {
     @Override
     public BookingResponse createBooking(CreateBookingRequest request, AuthenticatedUser user) {
         StayDates.validate(request.checkIn(), request.checkOut(), LocalDate.now(clock), properties.maxStayNights());
+
+        userGates.ensureGate(user.id());
 
         // Room Service atomically checks availability (with a row lock), prices the stay and holds the dates.
         HoldResult hold = roomClient.createHold(
@@ -107,7 +112,12 @@ public class BookingServiceImpl implements BookingService {
                 hold.holdId(), hold.expiresAt());
         booking.setGuestContact(user.email(), user.name());
         try {
-            booking = bookingRepository.save(booking);
+            // The shared gate lock and the insert share one transaction: account deletion cannot slip between them.
+            Booking toSave = booking;
+            booking = tx.execute(status -> {
+                userGates.requireOpenForNewBooking(toSave.getUserId());
+                return bookingRepository.save(toSave);
+            });
         } catch (RuntimeException ex) {
             log.error("Saving booking failed after hold id={} was created - releasing the hold", hold.holdId(), ex);
             releaseHoldQuietly(hold.holdId());

@@ -10,4 +10,7 @@ public interface VerificationMailer {
 
     /** @throws RuntimeException if the mail could not be handed to the mail server. Must never log the code. */
     void sendCode(String toEmail, String code, Duration validFor);
+
+    /** Tells a person their account was deleted. Throws a RuntimeException if the mail could not be handed over. */
+    void sendAccountDeleted(String toEmail);
 }

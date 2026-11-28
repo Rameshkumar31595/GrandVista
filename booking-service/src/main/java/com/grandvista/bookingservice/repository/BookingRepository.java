@@ -19,6 +19,20 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     List<Booking> findAllByOrderByCreatedAtDesc();
 
+    /**
+     * Bookings that must block deleting the guest: unsettled ones (pending, payment in progress, cancellation
+     * still refunding) and confirmed stays that have not finished yet.
+     */
+    @Query("""
+            select count(b) from Booking b
+            where b.userId = :userId
+              and (b.status in :unsettled or (b.status = :confirmed and b.checkOut >= :earliestCheckOut))
+            """)
+    long countOpenForUser(@Param("userId") Long userId,
+                          @Param("unsettled") java.util.Collection<BookingStatus> unsettled,
+                          @Param("confirmed") BookingStatus confirmed,
+                          @Param("earliestCheckOut") java.time.LocalDate earliestCheckOut);
+
     List<Booking> findByStatusOrderByCreatedAtDesc(BookingStatus status);
 
     /** Bookings parked in an intermediate state that nobody has touched since {@code cutoff} (recovery job). */

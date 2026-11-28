@@ -37,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "grandvista.demo.access.restrict-demo-admin=true",
         "grandvista.demo.access.max-failures-total=1000",
         "grandvista.jwt.secret=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYtYXV0aC10ZXN0",
+        "grandvista.internal.api-key=test-internal-key",
         "spring.datasource.url=jdbc:h2:mem:demo-cloud;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
         "spring.datasource.password=",

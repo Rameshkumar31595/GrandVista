@@ -3,7 +3,14 @@ package com.grandvista.bookingservice.config;
 import com.grandvista.bookingservice.security.SecurityErrorWriter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import com.grandvista.bookingservice.security.AccountStatusFilter;
+import com.grandvista.bookingservice.security.AuthStatusClient;
+import com.grandvista.bookingservice.security.InternalApiKeyFilter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import java.time.Clock;
+import java.time.Duration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -22,7 +29,12 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorWriter errorWriter) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorWriter errorWriter,
+                                            @Value("${grandvista.internal.api-key}") String internalApiKey,
+                                            AuthStatusClient authStatusClient,
+                                            @Value("${grandvista.security.account-check-ttl:30s}") Duration accountCheckTtl,
+                                            Clock clock)
+            throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -31,6 +43,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        // service-to-service (internal API key)
+                        .requestMatchers("/internal/**").access(InternalApiKeyFilter.requireVerifiedKey())
                         // Guests create, pay and list their own bookings
                         .requestMatchers(HttpMethod.POST, "/bookings", "/bookings/*/pay").hasRole("USER")
                         .requestMatchers(HttpMethod.GET, "/bookings/my").hasRole("USER")
@@ -39,6 +53,13 @@ public class SecurityConfig {
                         // Details / cancel: owner or admin (ownership is checked in the service layer)
                         .requestMatchers("/bookings/**").hasAnyRole("USER", "ADMIN")
                         .anyRequest().authenticated())
+                .addFilterBefore(new InternalApiKeyFilter(internalApiKey, errorWriter),
+                        BearerTokenAuthenticationFilter.class)
+                // Creating a booking is the one call that must never rely on a cached account answer.
+                .addFilterAfter(new AccountStatusFilter(authStatusClient, errorWriter, accountCheckTtl,
+                        request -> "POST".equals(request.getMethod())
+                                && "/bookings".equals(request.getRequestURI()), clock),
+                        BearerTokenAuthenticationFilter.class)
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
                         .authenticationEntryPoint(errorWriter)

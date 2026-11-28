@@ -32,6 +32,28 @@ public class SmtpVerificationMailer implements VerificationMailer {
         mailSender.send(buildMessage(properties.from(), toEmail, code, validFor));
     }
 
+    @Override
+    public void sendAccountDeleted(String toEmail) {
+        JavaMailSender mailSender = sender.getIfAvailable();
+        if (mailSender == null || !isConfigured()) {
+            throw new IllegalStateException("mail not configured");
+        }
+        mailSender.send(buildDeletedMessage(properties.from(), toEmail));
+    }
+
+    static SimpleMailMessage buildDeletedMessage(String from, String toEmail) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(toEmail);
+        message.setSubject(DELETED_SUBJECT);
+        message.setText(DELETED_BODY);
+        return message;
+    }
+
+    static final String DELETED_SUBJECT = "GrandVista account deleted";
+    static final String DELETED_BODY =
+            "Your GrandVista account has been deleted. For more information, please contact your administrator.";
+
     static SimpleMailMessage buildMessage(String from, String toEmail, String code, Duration validFor) {
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);

@@ -49,7 +49,12 @@ public class SecurityErrorWriter implements AuthenticationEntryPoint, AccessDeni
         return "Authentication required: provide a valid 'Authorization: Bearer <token>' header";
     }
 
-    private void write(HttpServletResponse response, HttpStatus status, String message, String path) throws IOException {
+    public void writeForbidden(HttpServletRequest request, HttpServletResponse response, String message)
+            throws IOException {
+        write(response, HttpStatus.FORBIDDEN, message, request.getRequestURI());
+    }
+
+    public void write(HttpServletResponse response, HttpStatus status, String message, String path) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         jsonMapper.writeValue(response.getOutputStream(),

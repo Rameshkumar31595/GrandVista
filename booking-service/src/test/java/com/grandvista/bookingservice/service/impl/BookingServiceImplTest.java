@@ -78,6 +78,8 @@ class BookingServiceImplTest {
     private RoomServiceClient roomClient;
     @Mock
     private PaymentServiceClient paymentClient;
+    @Mock
+    private com.grandvista.bookingservice.service.UserDeletionGateService userGates;
 
     private final Map<Long, Booking> store = new HashMap<>();
     private BookingServiceImpl service;
@@ -97,7 +99,7 @@ class BookingServiceImplTest {
                 });
         service = new BookingServiceImpl(bookingRepository, roomClient, paymentClient,
                 new BookingProperties(30, Duration.ofSeconds(60), Duration.ofSeconds(30)),
-                Clock.fixed(NOW, ZoneOffset.UTC), new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                Clock.fixed(NOW, ZoneOffset.UTC), new TransactionTemplate(mock(PlatformTransactionManager.class)), userGates);
     }
 
     // ------------------------------------------------------------------ create
@@ -145,6 +147,18 @@ class BookingServiceImplTest {
         assertThatThrownBy(() -> service.createBooking(new CreateBookingRequest(10L, CHECK_IN, CHECK_OUT, 2), GUEST))
                 .isInstanceOf(DataAccessResourceFailureException.class);
         verify(roomClient).releaseHold(300L);
+    }
+
+    @Test
+    void closedDeletionGateRefusesBookingAndReleasesTheHold() {
+        when(roomClient.createHold(any())).thenReturn(hold());
+        org.mockito.Mockito.doThrow(new com.grandvista.bookingservice.exception.AccountClosingException(5L))
+                .when(userGates).requireOpenForNewBooking(5L);
+
+        assertThatThrownBy(() -> service.createBooking(new CreateBookingRequest(10L, CHECK_IN, CHECK_OUT, 2), GUEST))
+                .isInstanceOf(com.grandvista.bookingservice.exception.AccountClosingException.class);
+        verify(roomClient).releaseHold(300L);
+        verify(bookingRepository, never()).save(any(Booking.class));
     }
 
     // ------------------------------------------------------------------ pay

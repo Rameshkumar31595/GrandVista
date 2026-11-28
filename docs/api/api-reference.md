@@ -40,7 +40,13 @@ Legend: **P** public · **A** any authenticated · **U** `ROLE_USER` · **AD** `
 | GET | `/auth/users` | AD | – | `UserResponse[]` |
 | PATCH | `/auth/users/{userId}/role` | AD | `{role: "ROLE_ADMIN"\|"ROLE_USER"}` | `UserResponse` |
 
-`UserResponse`: `{id, name, email, role, createdAt}`
+| DELETE | `/auth/users/{userId}` | AD | – | 200 `{deleted, emailNotified}` |
+
+`DELETE /auth/users/{userId}` permanently removes a regular user's account and frees the email. Refused with 409 while the user has an active or upcoming booking (PENDING, PAYMENT_IN_PROGRESS, CANCELLATION_PENDING, or CONFIRMED and not yet checked out); admin accounts, your own account and demo accounts are refused (409/400). Old bookings and payments stay as history. It first locks the account (`deletedAt` set), then asks the Booking Service to close that user's deletion gate (idempotent; refuses new bookings for good once closed). If the booking call fails or times out, the account stays locked and listed with `deletedAt` ("deletion pending"), the call returns 503, and repeating DELETE finishes it. After the row is removed an "account deleted" email is sent once to that address (`emailNotified` says whether it was handed to the mail server; it is not retried and nothing about the person is kept). Booking, Room and Payment Services check the account (cached at most 30 s, always fresh when creating a booking): deleted or missing account or changed role gives 401, an unreachable Auth Service gives 503.
+
+Service-to-service (`X-Internal-Api-Key`, never routed by the gateway): `GET /internal/users/{id}/status` on Auth (`{exists, deleted, role}`) and `POST /internal/users/{id}/deletion-gate/close` on Booking (`{status: CLOSED|BLOCKED, openBookings}`).
+
+`UserResponse`: `{id, name, email, role, createdAt, deletedAt}` (`deletedAt` is non-null only while a deletion is pending)
 
 ## ROOM-SERVICE (`/api/rooms/**`, `/api/hotels/**`, `/api/pricing-rules/**` → `lb://ROOM-SERVICE`)
 

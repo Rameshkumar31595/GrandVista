@@ -8,9 +8,14 @@ import com.grandvista.authservice.exception.BusinessRuleException;
 import com.grandvista.authservice.exception.DuplicateEmailException;
 import com.grandvista.authservice.exception.ResourceNotFoundException;
 import com.grandvista.authservice.repository.UserRepository;
+import com.grandvista.authservice.client.BookingGate;
+import com.grandvista.authservice.client.BookingGateUnavailableException;
+import com.grandvista.authservice.verification.EmailVerificationRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.transaction.support.TransactionOperations;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
@@ -22,6 +27,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,8 +45,21 @@ class UserManagementServiceImplTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
-    @InjectMocks
+    @Mock
+    private BookingGate bookingGate;
+    @Mock
+    private EmailVerificationRepository verificationRepository;
+
     private UserManagementServiceImpl service;
+
+    @Mock
+    private com.grandvista.authservice.verification.VerificationMailer mailer;
+
+    @BeforeEach
+    void setUp() {
+        service = new UserManagementServiceImpl(userRepository, demoAccessGuard, passwordEncoder, bookingGate,
+                verificationRepository, TransactionOperations.withoutTransaction(), mailer);
+    }
 
     private User user(long id, String name, String email, Role role) {
         User u = new User(name, email, "hash", role);
@@ -55,15 +74,17 @@ class UserManagementServiceImplTest {
     }
 
     @Test
-    void listUsersHidesSoftDeletedAccounts() {
+    void listUsersShowsUnfinishedDeletionsSoTheyCanBeCompleted() {
         User active = user(2L, "Asha", "asha@example.com", Role.ROLE_USER);
-        User deleted = user(3L, "Old", "old@example.com", Role.ROLE_USER);
-        deleted.softDelete();
-        when(userRepository.findAllByDeletedAtIsNull(Sort.by("id"))).thenReturn(List.of(active));
+        User pending = user(3L, "Old", "old@example.com", Role.ROLE_USER);
+        pending.softDelete();
+        when(userRepository.findAll(Sort.by("id"))).thenReturn(List.of(active, pending));
 
         var result = service.listUsers();
 
-        assertThat(result).extracting("email").containsExactly("asha@example.com");
+        assertThat(result).extracting("email").containsExactly("asha@example.com", "old@example.com");
+        assertThat(result.get(0).deletedAt()).isNull();
+        assertThat(result.get(1).deletedAt()).isNotNull();
     }
 
     @Test
@@ -137,16 +158,102 @@ class UserManagementServiceImplTest {
     }
 
     @Test
-    void deleteUserSoftDeletesAndKeepsRow() {
+    void deleteUserRemovesTheRowAfterTheBookingGateClosed() {
         User target = user(USER_ID, "Asha", "asha@example.com", Role.ROLE_USER);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(bookingGate.closeIfNoOpenBookings(USER_ID)).thenReturn(new BookingGate.GateResult(true, 0));
 
         service.deleteUser(USER_ID, ADMIN_ID);
 
+        InOrder order = org.mockito.Mockito.inOrder(userRepository, bookingGate, verificationRepository);
+        order.verify(userRepository).saveAndFlush(target);            // marked first: login/account check refuse it
+        order.verify(bookingGate).closeIfNoOpenBookings(USER_ID);       // then the booking gate
+        order.verify(verificationRepository).deleteByEmail("asha@example.com");
+        order.verify(userRepository).delete(target);                    // row removed last
         assertThat(target.isDeleted()).isTrue();
-        assertThat(target.getDeletedAt()).isNotNull();
+        verify(userRepository, never()).clearDeletedAt(org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void deleteUserIsRefusedAndRestoredWhenTheUserHasOpenBookings() {
+        User target = user(USER_ID, "Asha", "asha@example.com", Role.ROLE_USER);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(bookingGate.closeIfNoOpenBookings(USER_ID)).thenReturn(new BookingGate.GateResult(false, 2));
+        when(userRepository.clearDeletedAt(org.mockito.ArgumentMatchers.eq(USER_ID),
+                org.mockito.ArgumentMatchers.any())).thenReturn(1);
+
+        assertThatThrownBy(() -> service.deleteUser(USER_ID, ADMIN_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("2 active or upcoming booking");
+
+        verify(userRepository).clearDeletedAt(USER_ID, target.getDeletedAt());
         verify(userRepository, never()).delete(org.mockito.ArgumentMatchers.any(User.class));
-        verify(userRepository, never()).deleteById(org.mockito.ArgumentMatchers.anyLong());
+        verify(verificationRepository, never()).deleteByEmail(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void deleteUserStaysPendingAndLockedWhenTheBookingServiceCannotBeAsked() {
+        User target = user(USER_ID, "Asha", "asha@example.com", Role.ROLE_USER);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(bookingGate.closeIfNoOpenBookings(USER_ID)).thenThrow(new BookingGateUnavailableException("down", null));
+
+        assertThatThrownBy(() -> service.deleteUser(USER_ID, ADMIN_ID))
+                .isInstanceOf(BookingGateUnavailableException.class);
+
+        // Outcome of the gate call is unknown: never undo (a closed gate may exist), never delete.
+        assertThat(target.isDeleted()).isTrue();
+        verify(userRepository, never()).clearDeletedAt(org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.any());
+        verify(userRepository, never()).delete(org.mockito.ArgumentMatchers.any(User.class));
+    }
+
+    @Test
+    void deleteUserCanBeRepeatedToFinishAnUnfinishedDeletion() {
+        User target = user(USER_ID, "Asha", "asha@example.com", Role.ROLE_USER);
+        target.softDelete();
+        var marker = target.getDeletedAt();
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(bookingGate.closeIfNoOpenBookings(USER_ID)).thenReturn(new BookingGate.GateResult(true, 0));
+
+        service.deleteUser(USER_ID, ADMIN_ID);
+
+        assertThat(target.getDeletedAt()).isEqualTo(marker);   // marker not re-stamped
+        verify(userRepository).delete(target);
+    }
+
+    @Test
+    void deletionSendsTheNoticeOnceAfterTheRowIsGone() {
+        User target = user(USER_ID, "Asha", "asha@example.com", Role.ROLE_USER);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(bookingGate.closeIfNoOpenBookings(USER_ID)).thenReturn(new BookingGate.GateResult(true, 0));
+
+        assertThat(service.deleteUser(USER_ID, ADMIN_ID)).isTrue();
+
+        InOrder order = org.mockito.Mockito.inOrder(userRepository, mailer);
+        order.verify(userRepository).delete(target);
+        order.verify(mailer).sendAccountDeleted("asha@example.com");
+        org.mockito.Mockito.verifyNoMoreInteractions(mailer);
+    }
+
+    @Test
+    void mailFailureNeverUndoesTheDeletionAndIsReported() {
+        User target = user(USER_ID, "Asha", "asha@example.com", Role.ROLE_USER);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(bookingGate.closeIfNoOpenBookings(USER_ID)).thenReturn(new BookingGate.GateResult(true, 0));
+        org.mockito.Mockito.doThrow(new IllegalStateException("mail down")).when(mailer).sendAccountDeleted(any());
+
+        assertThat(service.deleteUser(USER_ID, ADMIN_ID)).isFalse();
+        verify(userRepository).delete(target);
+    }
+
+    @Test
+    void noNoticeWhenDeletionIsRefusedOrStillPending() {
+        User target = user(USER_ID, "Asha", "asha@example.com", Role.ROLE_USER);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(bookingGate.closeIfNoOpenBookings(USER_ID)).thenReturn(new BookingGate.GateResult(false, 1));
+        assertThatThrownBy(() -> service.deleteUser(USER_ID, ADMIN_ID)).isInstanceOf(BusinessRuleException.class);
+        org.mockito.Mockito.verifyNoInteractions(mailer);
     }
 
     @Test
@@ -154,17 +261,20 @@ class UserManagementServiceImplTest {
         assertThatThrownBy(() -> service.deleteUser(ADMIN_ID, ADMIN_ID))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("own account");
+        verify(bookingGate, never()).closeIfNoOpenBookings(org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test
-    void deleteUserRefusesLastAdministrator() {
-        User lastAdmin = user(USER_ID, "Only Admin", "only@example.com", Role.ROLE_ADMIN);
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(lastAdmin));
-        when(userRepository.countByRoleAndDeletedAtIsNull(Role.ROLE_ADMIN)).thenReturn(1L);
+    void deleteUserRefusesAdministratorAccounts() {
+        User admin = user(USER_ID, "Other Admin", "other@example.com", Role.ROLE_ADMIN);
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(admin));
 
         assertThatThrownBy(() -> service.deleteUser(USER_ID, ADMIN_ID))
                 .isInstanceOf(BusinessRuleException.class)
-                .hasMessageContaining("last administrator");
+                .hasMessageContaining("Administrator accounts cannot be deleted");
+
+        assertThat(admin.isDeleted()).isFalse();
+        verify(bookingGate, never()).closeIfNoOpenBookings(org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test
@@ -175,6 +285,7 @@ class UserManagementServiceImplTest {
         assertThatThrownBy(() -> service.deleteUser(USER_ID, ADMIN_ID))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("Demo accounts");
+        assertThat(demo.isDeleted()).isFalse();
     }
 
     @Test
@@ -190,10 +301,8 @@ class UserManagementServiceImplTest {
     }
 
     @Test
-    void deleteUserOnDeletedUserIsNotFound() {
-        User deleted = user(USER_ID, "Gone", "gone@example.com", Role.ROLE_USER);
-        deleted.softDelete();
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(deleted));
+    void deleteUserOnMissingUserIsNotFound() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.deleteUser(USER_ID, ADMIN_ID))
                 .isInstanceOf(ResourceNotFoundException.class);

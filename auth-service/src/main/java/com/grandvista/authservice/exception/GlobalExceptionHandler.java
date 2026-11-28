@@ -100,6 +100,14 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request);
     }
 
+    @ExceptionHandler(com.grandvista.authservice.client.BookingGateUnavailableException.class)
+    public ResponseEntity<ApiError> handleBookingGateUnavailable(
+            com.grandvista.authservice.client.BookingGateUnavailableException ex, HttpServletRequest request) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE,
+                "The booking check could not be completed. The deletion is pending: try Delete again in a moment.",
+                request);
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage(), request);
