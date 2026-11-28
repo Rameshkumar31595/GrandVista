@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { authApi } from '../../api/endpoints';
 import { Alert, Loading, formatDateTime } from '../../components/common';
 import { useAuth } from '../../context/AuthContext';
@@ -12,9 +12,17 @@ export default function AdminUsersPage() {
   const [deleting, setDeleting] = useState(null); // the account whose delete panel is open
   const [typedEmail, setTypedEmail] = useState('');
   const [busy, setBusy] = useState(false);
+  const panelRef = useRef(null);
 
   const load = useCallback(() => authApi.listUsers().then(setUsers).catch((err) => setError(err.message)), []);
   useEffect(() => { load(); }, [load]);
+
+  // The panel renders above the table; bring it into view (and focus the input) when a Delete is clicked on a lower row.
+  useEffect(() => {
+    if (!deleting || !panelRef.current) return;
+    panelRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    panelRef.current.querySelector('input')?.focus({ preventScroll: true });
+  }, [deleting]);
 
   const changeRole = async (target, role) => {
     if (!window.confirm(`Change ${target.email} to ${role}?`)) return;
@@ -61,7 +69,7 @@ export default function AdminUsersPage() {
       <Alert type="success" onClose={() => setMessage(null)}>{message}</Alert>
       <Alert>{error}</Alert>
       {deleting && (
-        <div className="card" role="group" aria-label="Delete user" style={{ padding: '1rem', marginBottom: '1rem' }}>
+        <div ref={panelRef} className="card" role="group" aria-label="Delete user" style={{ padding: '1rem', marginBottom: '1rem' }}>
           <p>
             Permanently delete <strong>{deleting.email}</strong>? This removes the sign-in account and frees the email.
             It cannot be undone. Deletion is refused while the user has an active or upcoming booking.

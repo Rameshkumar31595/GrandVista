@@ -45,6 +45,17 @@ describe('AdminUsersPage delete', () => {
     expect(authApi.deleteUser).not.toHaveBeenCalled();
   });
 
+  it('scrolls the confirmation panel into view and focuses its input when Delete is clicked', async () => {
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    open();
+    await screen.findByText('guest@x.com');
+    await userEvent.click(within(row(3)).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    expect(screen.getByLabelText(/Type the user's email/)).toHaveFocus();
+    delete window.HTMLElement.prototype.scrollIntoView;
+  });
+
   it('deletes after confirmation and reloads the list', async () => {
     authApi.deleteUser.mockResolvedValue({ deleted: true, emailNotified: true });
     open();
