@@ -84,6 +84,34 @@ public class Booking {
     @Column(name = "payment_reference", length = 40)
     private String paymentReference;
 
+    /** Contact copied from the guest's login token when the booking is made (used for the confirmation email). */
+    @Column(name = "guest_email", length = 254)
+    private String guestEmail;
+
+    @Column(name = "guest_name", length = 120)
+    private String guestName;
+
+    /** Set once the confirmation email was handed to the mail server. Null = not sent yet. Nullable on purpose
+     *  so ddl-auto can add the columns to existing rows. */
+    @Column(name = "confirmation_email_sent_at")
+    private Instant confirmationEmailSentAt;
+
+    @Column(name = "confirmation_email_attempts")
+    private Integer confirmationEmailAttempts;
+
+    @Column(name = "confirmation_email_last_attempt_at")
+    private Instant confirmationEmailLastAttemptAt;
+
+    /** Same tracking for the cancellation email (sent only if the guest was told the booking was confirmed). */
+    @Column(name = "cancellation_email_sent_at")
+    private Instant cancellationEmailSentAt;
+
+    @Column(name = "cancellation_email_attempts")
+    private Integer cancellationEmailAttempts;
+
+    @Column(name = "cancellation_email_last_attempt_at")
+    private Instant cancellationEmailLastAttemptAt;
+
     /** Optimistic-locking version: protects against lost updates on concurrent status changes. */
     @Version
     private long version;
@@ -176,6 +204,99 @@ public class Booking {
 
     public boolean isHoldExpired(Instant now) {
         return status == BookingStatus.PENDING && holdExpiresAt != null && !holdExpiresAt.isAfter(now);
+    }
+
+    private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("^[^\\s@<>,;\"]+@[^\\s@<>,;\"]+$");
+
+    /** Stores the guest's contact only if the address looks like one (also blocks header-injection characters). */
+    public void setGuestContact(String email, String name) {
+        if (email != null && email.trim().length() <= 254 && EMAIL.matcher(email.trim()).matches()) {
+            this.guestEmail = email.trim();
+        }
+        if (name != null && !name.isBlank()) {
+            String clean = name.replaceAll("[\\r\\n]", " ").trim();
+            this.guestName = clean.length() > 120 ? clean.substring(0, 120) : clean;
+        }
+    }
+
+    /**
+     * Claims the right to send the confirmation email. Must be called under the row lock. Returns false when the
+     * booking is not CONFIRMED, has no address, was already sent, used all attempts, or another attempt started
+     * less than {@code retryDelay} ago. A claim uses up one attempt, so a crash or SMTP error can never loop.
+     */
+    public boolean claimConfirmationEmail(Instant now, int maxAttempts, java.time.Duration retryDelay) {
+        int attempts = confirmationEmailAttempts == null ? 0 : confirmationEmailAttempts;
+        if (status != BookingStatus.CONFIRMED || guestEmail == null || confirmationEmailSentAt != null
+                || attempts >= maxAttempts) {
+            return false;
+        }
+        if (confirmationEmailLastAttemptAt != null
+                && confirmationEmailLastAttemptAt.plus(retryDelay).isAfter(now)) {
+            return false;
+        }
+        this.confirmationEmailAttempts = attempts + 1;
+        this.confirmationEmailLastAttemptAt = now;
+        return true;
+    }
+
+    /**
+     * Claims the right to send the cancellation email (call under the row lock). Every CANCELLED booking that has a
+     * guest address qualifies (paid or unpaid), independent of whether the confirmation email was ever sent.
+     */
+    public boolean claimCancellationEmail(Instant now, int maxAttempts, java.time.Duration retryDelay) {
+        int attempts = cancellationEmailAttempts == null ? 0 : cancellationEmailAttempts;
+        if (status != BookingStatus.CANCELLED || guestEmail == null
+                || cancellationEmailSentAt != null || attempts >= maxAttempts) {
+            return false;
+        }
+        if (cancellationEmailLastAttemptAt != null && cancellationEmailLastAttemptAt.plus(retryDelay).isAfter(now)) {
+            return false;
+        }
+        this.cancellationEmailAttempts = attempts + 1;
+        this.cancellationEmailLastAttemptAt = now;
+        return true;
+    }
+
+    /** True when money was taken and returned: completeCancellation() only adds this suffix when a payment existed. */
+    public boolean wasRefunded() {
+        return status == BookingStatus.CANCELLED && statusReason != null && statusReason.endsWith("payment refunded");
+    }
+
+    /** True when no payment was ever recorded on the booking. */
+    public boolean hasNoPayment() {
+        return paymentId == null;
+    }
+
+    public void markCancellationEmailSent(Instant now) {
+        this.cancellationEmailSentAt = now;
+    }
+
+    public Instant getCancellationEmailSentAt() {
+        return cancellationEmailSentAt;
+    }
+
+    public int getCancellationEmailAttempts() {
+        return cancellationEmailAttempts == null ? 0 : cancellationEmailAttempts;
+    }
+
+    public void markConfirmationEmailSent(Instant now) {
+        this.confirmationEmailSentAt = now;
+    }
+
+    public String getGuestEmail() {
+        return guestEmail;
+    }
+
+    public String getGuestName() {
+        return guestName;
+    }
+
+    public Instant getConfirmationEmailSentAt() {
+        return confirmationEmailSentAt;
+    }
+
+    public int getConfirmationEmailAttempts() {
+        return confirmationEmailAttempts == null ? 0 : confirmationEmailAttempts;
     }
 
     public Long getId() {

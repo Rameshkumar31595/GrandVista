@@ -49,7 +49,9 @@ public class GatewaySecurityConfig {
                         .pathMatchers("/actuator/health", "/actuator/info").permitAll()
 
                         // ---- AUTH ----
-                        .pathMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
+                                "/api/auth/register/send-code", "/api/auth/register/verify-code").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/auth/register/config").permitAll()
                         // review demo login: the auth service answers 403 unless DEMO_MODE_ENABLED=true
                         .pathMatchers(HttpMethod.POST, "/api/auth/demo/login").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/auth/demo/accounts").permitAll()

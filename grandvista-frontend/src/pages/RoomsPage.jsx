@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { hotelApi, roomApi } from '../api/endpoints';
+import Pagination, { usePagination } from '../components/Pagination';
 import RoomCard from '../components/RoomCard';
 import { Alert, EmptyState, Loading, isoDate } from '../components/common';
 
@@ -12,6 +13,7 @@ export const WAKE_MAX_RETRIES = 18;
 const WAKING_MESSAGE = 'Rooms are taking a moment to load - the server may still be waking up. Retrying automatically...';
 const WAKING_GIVE_UP_MESSAGE = 'Rooms could not be loaded right now. The server may be starting up or temporarily unavailable. Please try again in a minute.';
 
+export const ROOMS_PER_PAGE = 6;
 const FILTER_KEYS = ['city', 'hotelId', 'roomType', 'guests', 'maxPrice', 'checkIn', 'checkOut'];
 
 export default function RoomsPage() {
@@ -26,6 +28,7 @@ export default function RoomsPage() {
   const hotelsLoaded = useRef(false);
   const [reloadToken, setReloadToken] = useState(0);
   const criteriaKey = searchParams.toString();
+  const paging = usePagination(rooms, ROOMS_PER_PAGE, criteriaKey);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,7 +127,12 @@ export default function RoomsPage() {
       {loading ? <Loading text="Searching rooms…" /> : (
         rooms.length === 0 && !error
           ? <EmptyState title="No rooms match your search"><p>Try different dates or remove some filters.</p></EmptyState>
-          : <div className="grid grid-3">{rooms.map((room) => <RoomCard key={room.id} room={room} search={criteria} />)}</div>
+          : (
+            <>
+              <div className="grid grid-3">{paging.pageItems.map((room) => <RoomCard key={room.id} room={room} search={criteria} />)}</div>
+              <Pagination {...paging} onChange={paging.setPage} />
+            </>
+          )
       )}
     </div>
   );

@@ -5,6 +5,7 @@ import com.grandvista.bookingservice.dto.CreateBookingRequest;
 import com.grandvista.bookingservice.dto.PayBookingRequest;
 import com.grandvista.bookingservice.dto.PaymentOutcomeResponse;
 import com.grandvista.bookingservice.entity.BookingStatus;
+import com.grandvista.bookingservice.notification.BookingConfirmationNotifier;
 import com.grandvista.bookingservice.service.BookingService;
 import com.grandvista.bookingservice.service.impl.BookingServiceImpl;
 import com.grandvista.bookingservice.util.AuthenticatedUser;
@@ -32,9 +33,11 @@ import java.util.List;
 public class BookingController {
 
     private final BookingService bookingService;
+    private final BookingConfirmationNotifier confirmationNotifier;
 
-    public BookingController(BookingService bookingService) {
+    public BookingController(BookingService bookingService, BookingConfirmationNotifier confirmationNotifier) {
         this.bookingService = bookingService;
+        this.confirmationNotifier = confirmationNotifier;
     }
 
     @PostMapping
@@ -51,6 +54,11 @@ public class BookingController {
                                                                 @Valid @RequestBody PayBookingRequest request,
                                                                 @AuthenticationPrincipal Jwt jwt) {
         PaymentOutcomeResponse outcome = bookingService.payForBooking(bookingId, request, AuthenticatedUser.from(jwt));
+        // Best effort and asynchronous: an email problem never changes the payment/booking result. The sweep
+        // in the notifier also covers bookings that were confirmed by the recovery job or whose first send failed.
+        if (outcome.booking() != null && outcome.booking().bookingStatus() == BookingStatus.CONFIRMED) {
+            confirmationNotifier.triggerFor(outcome.booking().bookingId());
+        }
         // 202: the payment outcome is not known yet; the booking stays PAYMENT_IN_PROGRESS until it is resolved.
         HttpStatus status = BookingServiceImpl.PAYMENT_STATUS_UNKNOWN.equals(outcome.paymentStatus())
                 ? HttpStatus.ACCEPTED : HttpStatus.OK;
@@ -60,7 +68,12 @@ public class BookingController {
     @PostMapping("/{bookingId}/cancel")
     @Operation(summary = "Cancel a booking (owner or ADMIN); confirmed bookings are refunded")
     public BookingResponse cancelBooking(@PathVariable Long bookingId, @AuthenticationPrincipal Jwt jwt) {
-        return bookingService.cancelBooking(bookingId, AuthenticatedUser.from(jwt));
+        BookingResponse response = bookingService.cancelBooking(bookingId, AuthenticatedUser.from(jwt));
+        // Best effort and asynchronous; the notifier only mails if the cancellation is complete (CANCELLED).
+        if (response != null && response.bookingStatus() == BookingStatus.CANCELLED) {
+            confirmationNotifier.triggerCancellationFor(response.bookingId());
+        }
+        return response;
     }
 
     @GetMapping("/my")

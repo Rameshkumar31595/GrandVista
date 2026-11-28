@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hotelApi, roomApi } from '../api/endpoints';
 import { ApiError } from '../api/client';
 import { renderRoute } from '../test/helpers';
-import RoomsPage, { WAKE_MAX_RETRIES, WAKE_RETRY_DELAY_MS } from './RoomsPage';
+import RoomsPage, { ROOMS_PER_PAGE, WAKE_MAX_RETRIES, WAKE_RETRY_DELAY_MS } from './RoomsPage';
 
 vi.mock('../api/endpoints', () => ({ hotelApi: { list: vi.fn() }, roomApi: { search: vi.fn() } }));
 
@@ -29,6 +29,29 @@ describe('RoomsPage', () => {
     expect(await screen.findAllByRole('heading', { name: 'GrandVista Marina Bay' })).toHaveLength(2);
     expect(roomApi.search).toHaveBeenCalledWith({});
     expect(screen.getAllByRole('link', { name: /View & book/ })[0]).toHaveAttribute('href', '/rooms/1');
+  });
+
+  it('shows rooms a page at a time and moves between pages', async () => {
+    const many = Array.from({ length: ROOMS_PER_PAGE + 3 }, (_, i) => room(i + 1));
+    roomApi.search.mockResolvedValue(many);
+    renderRoute(<RoomsPage />, { path: '/rooms' });
+
+    await screen.findAllByRole('link', { name: /View & book/ });
+    expect(screen.getAllByRole('link', { name: /View & book/ })).toHaveLength(ROOMS_PER_PAGE);
+    expect(screen.getByText(/Page 1 of 2/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getAllByRole('link', { name: /View & book/ })).toHaveLength(3);
+    expect(screen.getByText(/Page 2 of 2/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(screen.getByText(/Page 1 of 2/)).toBeInTheDocument();
+  });
+
+  it('shows no paging controls for a short list', async () => {
+    renderRoute(<RoomsPage />, { path: '/rooms' });
+    await screen.findAllByRole('heading', { name: 'GrandVista Marina Bay' });
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
   });
 
   it('offers a city filter built from the hotels', async () => {

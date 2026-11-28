@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { roomApi } from '../../api/endpoints';
 import { Alert, Loading, StatusBadge, formatDate, formatMoney } from '../../components/common';
+import Pagination, { usePagination } from '../../components/Pagination';
 
 export default function AdminRoomsPage() {
   const [rooms, setRooms] = useState(null);
@@ -33,10 +34,12 @@ export default function AdminRoomsPage() {
     }
   };
 
+  const visibleRooms = hotelFilter && rooms ? rooms.filter((room) => room.hotelName === hotelFilter) : rooms;
+  const paging = usePagination(visibleRooms, 10, hotelFilter);
+
   if (!rooms) return <div className="container section">{error ? <Alert>{error}</Alert> : <Loading />}</div>;
 
   const hotelNames = [...new Set(rooms.map((room) => room.hotelName))];
-  const visible = hotelFilter ? rooms.filter((room) => room.hotelName === hotelFilter) : rooms;
 
   return (
     <div className="container section">
@@ -58,7 +61,7 @@ export default function AdminRoomsPage() {
         <table className="table">
           <thead><tr><th>#</th><th>Hotel</th><th>Room</th><th>Type</th><th>Capacity</th><th>Base price</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            {visible.map((room) => (
+            {paging.pageItems.map((room) => (
               <tr key={room.id}>
                 <td>{room.id}</td>
                 <td>{room.hotelName}<br /><small className="muted">{room.city}</small></td>
@@ -87,6 +90,7 @@ export default function AdminRoomsPage() {
             ))}
           </tbody>
         </table>
+        <Pagination {...paging} onChange={paging.setPage} />
       </div>
 
       {holds.roomId && (

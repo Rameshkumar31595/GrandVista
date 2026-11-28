@@ -36,7 +36,9 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         // ---- public ----
-                        .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login",
+                                "/auth/register/send-code", "/auth/register/verify-code").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/auth/register/config").permitAll()
                         // review demo login: the service itself answers 403 unless DEMO_MODE_ENABLED=true
                         .requestMatchers(HttpMethod.GET, "/auth/demo/accounts").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/demo/login").permitAll()

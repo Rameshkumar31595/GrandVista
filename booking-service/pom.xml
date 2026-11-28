@@ -58,6 +58,11 @@
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-loadbalancer</artifactId>
         </dependency>
+        <!-- Booking confirmation emails (inactive unless grandvista.notifications.email.enabled=true and spring.mail.host is set) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
         <!-- Spring Framework RestClient (synchronous HTTP client) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

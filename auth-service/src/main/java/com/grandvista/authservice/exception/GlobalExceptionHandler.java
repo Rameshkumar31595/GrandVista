@@ -4,6 +4,9 @@ import com.grandvista.authservice.demo.DemoAccessDeniedException;
 import com.grandvista.authservice.demo.DemoAccessRateLimitedException;
 import com.grandvista.authservice.demo.DemoModeDisabledException;
 import jakarta.servlet.http.HttpServletRequest;
+import com.grandvista.authservice.verification.InvalidVerificationException;
+import com.grandvista.authservice.verification.VerificationRateLimitedException;
+import com.grandvista.authservice.verification.VerificationUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -73,6 +76,28 @@ public class GlobalExceptionHandler {
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds))
                 .body(ApiError.of(429, HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(), ex.getMessage(),
                         request.getRequestURI()));
+    }
+
+    @ExceptionHandler(VerificationRateLimitedException.class)
+    public ResponseEntity<ApiError> handleVerificationRateLimited(VerificationRateLimitedException ex,
+                                                                  HttpServletRequest request) {
+        long seconds = Math.max(1, ex.retryAfter().toSeconds());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds))
+                .body(ApiError.of(429, HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase(), ex.getMessage(),
+                        request.getRequestURI()));
+    }
+
+    @ExceptionHandler(InvalidVerificationException.class)
+    public ResponseEntity<ApiError> handleInvalidVerification(InvalidVerificationException ex,
+                                                              HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(VerificationUnavailableException.class)
+    public ResponseEntity<ApiError> handleVerificationUnavailable(VerificationUnavailableException ex,
+                                                                  HttpServletRequest request) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request);
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)

@@ -28,7 +28,9 @@ public record BookingResponse(
         Long paymentId,
         String paymentReference,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        /** When the confirmation email was handed to the mail server; null if not sent (or email is switched off). */
+        Instant confirmationEmailSentAt
 ) {
 
     public static BookingResponse from(Booking booking) {
@@ -37,6 +39,7 @@ public record BookingResponse(
                 booking.getCheckOut(), ChronoUnit.DAYS.between(booking.getCheckIn(), booking.getCheckOut()),
                 booking.getNumberOfGuests(), booking.getTotalAmount(), "INR", booking.getStatus(),
                 booking.getStatusReason(), booking.getHoldExpiresAt(), booking.getPaymentId(),
-                booking.getPaymentReference(), booking.getCreatedAt(), booking.getUpdatedAt());
+                booking.getPaymentReference(), booking.getCreatedAt(), booking.getUpdatedAt(),
+                booking.getConfirmationEmailSentAt());
     }
 }

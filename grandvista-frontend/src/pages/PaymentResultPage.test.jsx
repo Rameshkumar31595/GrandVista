@@ -27,6 +27,33 @@ describe('PaymentResultPage', () => {
     expect(screen.queryByRole('link', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('shows stay details and a print button, but no email line until the email was sent', () => {
+    open({ booking: booking({ bookingStatus: 'CONFIRMED', paymentReference: 'GV-PAY-1' }), paymentStatus: 'SUCCESS', message: 'ok' });
+    expect(screen.getByText(/3 nights, 2 guests/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Print confirmation' })).toBeInTheDocument();
+    expect(screen.queryByText('Confirmation email:')).not.toBeInTheDocument();
+  });
+
+  it('shows when the confirmation email was sent', () => {
+    open({
+      booking: booking({ bookingStatus: 'CONFIRMED', paymentReference: 'GV-PAY-1', confirmationEmailSentAt: '2030-05-01T10:00:00Z' }),
+      paymentStatus: 'SUCCESS', message: 'ok',
+    });
+    expect(screen.getByText('Confirmation email:')).toBeInTheDocument();
+  });
+
+  it('picks up the email status a few seconds later, then stops asking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    bookingApi.get.mockReset();
+    bookingApi.get.mockResolvedValue(booking({ bookingStatus: 'CONFIRMED', paymentReference: 'GV-PAY-1', confirmationEmailSentAt: '2030-05-01T10:00:00Z' }));
+    open({ booking: booking({ bookingStatus: 'CONFIRMED', paymentReference: 'GV-PAY-1' }), paymentStatus: 'SUCCESS', message: 'ok' });
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(6500); });
+    expect(await screen.findByText('Confirmation email:')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(bookingApi.get).toHaveBeenCalledTimes(1);
+  });
+
   it('explains a declined payment and offers to try again on the room page', () => {
     open({
       booking: booking({ bookingStatus: 'CANCELLED', statusReason: 'Payment failed: Payment declined by the simulated gateway' }),

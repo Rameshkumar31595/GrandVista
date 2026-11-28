@@ -105,6 +105,7 @@ public class BookingServiceImpl implements BookingService {
         Booking booking = new Booking(user.id(), hold.roomId(), hold.hotelId(), hold.hotelName(), hold.roomNumber(),
                 hold.roomType(), hold.checkIn(), hold.checkOut(), hold.guests(), hold.totalAmount(),
                 hold.holdId(), hold.expiresAt());
+        booking.setGuestContact(user.email(), user.name());
         try {
             booking = bookingRepository.save(booking);
         } catch (RuntimeException ex) {

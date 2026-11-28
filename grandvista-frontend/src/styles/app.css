@@ -206,3 +206,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(201, 162, 39
   .span-2 { grid-column: span 1; }
   .hero h1 { font-size: 2rem; }
 }
+
+/* ---- pagination ---- */
+.pagination { display: flex; align-items: center; justify-content: center; gap: 1rem; margin: 1.25rem 0; flex-wrap: wrap; }
+.pagination-info { font-size: 0.95rem; }
+.pagination .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.link-button { background: none; border: 0; padding: 0; color: var(--primary, #1e429f); text-decoration: underline; cursor: pointer; font: inherit; }
+.link-button:disabled { color: #8a8f98; text-decoration: none; cursor: default; }
