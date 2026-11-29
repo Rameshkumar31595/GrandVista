@@ -79,4 +79,31 @@ describe('StartupGate', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByText('the app')).toBeInTheDocument();
   });
+  it('sends a bounded browser wake only while services are not ready, and never when already ready', async () => {
+    const wakeFn = vi.fn();
+    vi.mocked(readiness.checkReadiness).mockResolvedValue({ state: 'ready', services: UP });
+    renderGate({ wakeFn });
+    await waitFor(() => expect(screen.getByText('the app')).toBeInTheDocument());
+    expect(wakeFn).not.toHaveBeenCalled();
+  });
+
+  it('wakes services once at the start while waiting, and still enters only on the gateway ready answer', async () => {
+    const wakeFn = vi.fn();
+    vi.mocked(readiness.checkReadiness)
+      .mockResolvedValueOnce({ state: 'unavailable', services: {} })
+      .mockResolvedValueOnce({ state: 'starting', services: { auth: 'up' } })
+      .mockResolvedValue({ state: 'ready', services: UP });
+    renderGate({ wakeFn, maxWaitMs: 5000 });
+    await waitFor(() => expect(screen.getByText('the app')).toBeInTheDocument());
+    expect(wakeFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends more than three wake rounds in one check', async () => {
+    const wakeFn = vi.fn();
+    vi.mocked(readiness.checkReadiness).mockResolvedValue({ state: 'starting', services: {} });
+    renderGate({ wakeFn, maxWaitMs: 300 });
+    await waitFor(() => expect(screen.getByText('The server is not ready yet')).toBeInTheDocument());
+    expect(wakeFn.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(screen.queryByText('the app')).not.toBeInTheDocument();
+  });
 });
