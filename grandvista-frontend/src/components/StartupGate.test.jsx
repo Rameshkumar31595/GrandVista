@@ -106,4 +106,15 @@ describe('StartupGate', () => {
     expect(wakeFn.mock.calls.length).toBeLessThanOrEqual(3);
     expect(screen.queryByText('the app')).not.toBeInTheDocument();
   });
+  it('cancels open wake requests when ready and when the gate is removed', async () => {
+    const abort = vi.fn();
+    const wakeFn = vi.fn(() => ({ sent: 5, abort }));
+    vi.mocked(readiness.checkReadiness)
+      .mockResolvedValueOnce({ state: 'starting', services: {} })
+      .mockResolvedValue({ state: 'ready', services: UP });
+    const { unmount } = renderGate({ wakeFn, maxWaitMs: 5000 });
+    await waitFor(() => expect(screen.getByText('the app')).toBeInTheDocument());
+    expect(abort).toHaveBeenCalled();
+    unmount();
+  });
 });

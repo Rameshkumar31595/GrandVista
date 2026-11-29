@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { WAKE_SERVICES, wakeServices, wakeUrls } from './wake';
+import { beforeEach } from 'vitest';
+import { MIN_GAP_MS, WAKE_SERVICES, resetWakeGuard, wakeServices, wakeUrls } from './wake';
 
 describe('wakeUrls', () => {
   it('is a fixed allow-list for the hosted gateway only', () => {
@@ -17,10 +18,11 @@ describe('wakeUrls', () => {
 });
 
 describe('wakeServices', () => {
+  beforeEach(() => resetWakeGuard());
   it('sends one plain no-credentials GET per URL and ignores the answers', async () => {
     const fetchFn = vi.fn().mockResolvedValue({ type: 'opaque' });
     const urls = ['https://a.test/x', 'https://b.test/y'];
-    expect(wakeServices({ urls, fetchFn })).toBe(2);
+    expect(wakeServices({ urls, fetchFn }).sent).toBe(2);
     expect(fetchFn).toHaveBeenCalledTimes(2);
     const [url, options] = fetchFn.mock.calls[0];
     expect(url).toBe('https://a.test/x');
@@ -43,7 +45,21 @@ describe('wakeServices', () => {
   });
   it('sends nothing when there are no URLs', () => {
     const fetchFn = vi.fn();
-    expect(wakeServices({ urls: [], fetchFn })).toBe(0);
+    expect(wakeServices({ urls: [], fetchFn }).sent).toBe(0);
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+  it('sends nothing if the previous round was less than the minimum gap ago, then allows the next', () => {
+    const fetchFn = vi.fn().mockResolvedValue({});
+    const urls = ['https://a.test/x'];
+    expect(wakeServices({ urls, fetchFn, now: 1000 }).sent).toBe(1);
+    expect(wakeServices({ urls, fetchFn, now: 1000 + MIN_GAP_MS - 1 }).sent).toBe(0);
+    expect(wakeServices({ urls, fetchFn, now: 1000 + MIN_GAP_MS }).sent).toBe(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+  it('abort() cancels the requests still open', () => {
+    const signals = [];
+    const handle = wakeServices({ urls: ['https://a.test', 'https://b.test'], fetchFn: (u, o) => { signals.push(o.signal); return new Promise(() => {}); } });
+    handle.abort();
+    expect(signals.every((s) => s.aborted)).toBe(true);
   });
 });

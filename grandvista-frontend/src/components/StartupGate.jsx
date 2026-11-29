@@ -46,6 +46,8 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
   const [banner, setBanner] = useState(false);
   const [recovered, setRecovered] = useState(false);
   const run = useRef(0);
+  const wakes = useRef([]);
+  const stopWakes = () => { wakes.current.forEach((w) => w && w.abort && w.abort()); wakes.current = []; };
 
   const start = useCallback((blocking) => {
     const id = ++run.current;
@@ -63,10 +65,11 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
         const seconds = (Date.now() - startedAt) / 1000;
         if (wakesSent < WAKE_AT_SECONDS.length && seconds >= WAKE_AT_SECONDS[wakesSent]) {
           wakesSent += 1;
-          wakeFn();
+          wakes.current.push(wakeFn());
         }
       }
       if (result.state === 'ready' || result.state === 'unsupported') {
+        stopWakes();
         markReady();
         setPhase('ready');
         if (!blocking) setRecovered(true);
@@ -74,6 +77,7 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
         return;
       }
       if (Date.now() - startedAt >= maxWaitMs) {
+        stopWakes();
         if (blocking) setPhase('failed'); else setBanner(false);
         return;
       }
@@ -84,7 +88,7 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
 
   useEffect(() => {
     if (phase === 'checking') start(true);
-    return () => { run.current += 1; };
+    return () => { run.current += 1; stopWakes(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
