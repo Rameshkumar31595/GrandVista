@@ -222,3 +222,22 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(201, 162, 39
   align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 0; background: transparent;
   color: inherit; cursor: pointer; border-radius: 6px; opacity: 0.7; }
 .password-toggle:hover, .password-toggle:focus-visible { opacity: 1; background: rgba(127, 127, 127, 0.15); }
+
+/* ---------- startup gate ---------- */
+.startup-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem; background: var(--bg, #f5f3ee); }
+.startup-card { background: #fff; border: 1px solid var(--border, #e2ddd0); border-radius: 12px; padding: 1.75rem; width: 100%; max-width: 440px; box-shadow: 0 6px 24px rgba(20, 33, 61, 0.08); }
+.startup-mark { display: inline-block; margin-bottom: 0.75rem; }
+.startup-list { list-style: none; padding: 0; margin: 1rem 0 0.5rem; }
+.startup-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid #eee9dc; color: var(--navy); }
+.startup-row:last-child { border-bottom: 0; }
+.startup-state { margin-left: auto; font-size: 0.85rem; color: #6b7280; }
+.startup-dot { width: 10px; height: 10px; border-radius: 50%; background: #d4cfc0; flex: none; }
+.startup-row.wait .startup-dot { background: var(--gold); animation: startup-pulse 1.2s ease-in-out infinite; }
+.startup-row.done .startup-dot { background: #2e8b57; }
+.startup-row.done .startup-state { color: #2e8b57; }
+.startup-time { margin: 0.25rem 0 0; font-size: 0.85rem; }
+.startup-banner { background: #fff7dc; border-bottom: 1px solid #ecd98a; color: var(--navy); padding: 0.5rem 1rem; text-align: center; font-size: 0.9rem; position: sticky; top: 0; z-index: 20; }
+@keyframes startup-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .startup-row.wait .startup-dot { animation: none; } }
+.startup-banner-ok { background: #e7f4ec; color: #1d5a37; }
+.startup-banner-ok button { margin-left: 12px; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 2px 10px; color: inherit; cursor: pointer; }

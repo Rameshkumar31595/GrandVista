@@ -193,4 +193,27 @@ class GatewaySecurityIntegrationTest {
         return NimbusJwtEncoder.withSecretKey(key).algorithm(MacAlgorithm.HS256).build()
                 .encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
     }
+
+    @Test
+    void readinessIsPublicAnswersWithOnlyTheFourNamesAndIgnoresAnyParameters() {
+        client.get().uri("/api/readiness?url=http://169.254.169.254/&service=evil").exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Cache-Control", "no-store")
+                .expectBody()
+                .jsonPath("$.ready").isEqualTo(false) // no service is running in this test
+                .jsonPath("$.services.auth").isEqualTo("starting")
+                .jsonPath("$.services.rooms").isEqualTo("starting")
+                .jsonPath("$.services.bookings").isEqualTo("starting")
+                .jsonPath("$.services.payments").isEqualTo("starting")
+                .jsonPath("$.services.length()").isEqualTo(4);
+    }
+
+    @Test
+    void readinessAllowsTheWebAppOriginAndOnlyReads() {
+        client.get().uri("/api/readiness").header("Origin", "http://localhost:5173").exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:5173");
+        client.post().uri("/api/readiness").exchange()
+                .expectStatus().value(status -> assertThat(status).isIn(401, 403, 405));
+    }
 }

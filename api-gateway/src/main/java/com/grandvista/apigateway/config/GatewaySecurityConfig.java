@@ -47,6 +47,8 @@ public class GatewaySecurityConfig {
                         // CORS preflight requests carry no token
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers("/actuator/health", "/actuator/info").permitAll()
+                        // startup screen: fixed allow-list readiness answer, no data
+                        .pathMatchers(HttpMethod.GET, "/api/readiness").permitAll()
 
                         // ---- AUTH ----
                         .pathMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
