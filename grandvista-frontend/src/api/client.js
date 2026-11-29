@@ -1,4 +1,5 @@
 import { tokenStorage } from './tokenStorage';
+import { reportBackendUnavailable } from '../startup/readiness';
 
 // Single place where the API Gateway URL is defined.
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api').replace(/\/$/, '');
@@ -46,6 +47,7 @@ export async function apiRequest(path, { method = 'GET', body, query, headers: e
   try {
     response = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch {
+    reportBackendUnavailable();
     throw new ApiError(0, `Cannot reach the API Gateway at ${API_BASE_URL}. Is it running?`);
   }
 
@@ -53,6 +55,9 @@ export async function apiRequest(path, { method = 'GET', body, query, headers: e
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      reportBackendUnavailable(); // only starts a fresh readiness check; the failed request is never replayed
+    }
     if (response.status === 401 && token && unauthorizedHandler) {
       unauthorizedHandler(data?.message);
     }

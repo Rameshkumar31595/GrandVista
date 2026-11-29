@@ -88,7 +88,7 @@ public class KeepWarmService implements WebFilter, SmartLifecycle {
      * per {@code wakeCooldown}, and never a second round while the previous one (up to 90s per ping) is still running.
      * The failed request itself is never replayed and the pings carry no client headers.
      */
-    void wakeServicesOnDemand() {
+    public void wakeServicesOnDemand() {
         Instant now = clock.instant();
         Instant last = lastWakeAttempt.get();
         if (Duration.between(last, now).compareTo(properties.wakeCooldown()) < 0
