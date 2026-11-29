@@ -44,3 +44,7 @@ bin/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---- Database backups contain user data: keep them outside the repo ----
+GrandVista-DB-Backups/
+*.backup
