@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BACKEND_UNAVAILABLE_EVENT, IDLE_RECHECK_MS, SERVICE_LABELS, checkReadiness, clearReady, markReady, recentlyReady,
 } from '../startup/readiness';
+import { wakeServices } from '../startup/wake';
 
 const POLL_MS = 3000;
-const MAX_WAIT_MS = 120000;
+const MAX_WAIT_MS = 300000;
+// Browser wake rounds while waiting: at most three per check (immediately, about 1 minute, about 2.5 minutes).
+const WAKE_AT_SECONDS = [0, 60, 150];
 
 function StatusRows({ services, serverReached }) {
   return (
@@ -29,13 +32,13 @@ function StatusRows({ services, serverReached }) {
 
 /**
  * One check, before anyone enters, that all four services are reachable through the gateway.
- * - Blocks the first load of a tab until ready (bounded: gives up with an honest message after two minutes).
+ * - Blocks the first load of a tab until ready (bounded: gives up with an honest message after five minutes).
  * - The result is remembered for this tab, so normal navigation never shows it again.
  * - After a long idle gap, or after a request failed because the server could not be reached, a small banner checks
  *   again WITHOUT replacing the page (a half-filled form is never lost, and no request is ever replayed).
  * - An older gateway without /readiness is treated as "no gate": nobody is locked out.
  */
-export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MAX_WAIT_MS }) {
+export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MAX_WAIT_MS, wakeFn = wakeServices }) {
   const [phase, setPhase] = useState(() => (recentlyReady() ? 'ready' : 'checking')); // checking | ready | failed
   const [services, setServices] = useState({});
   const [serverReached, setServerReached] = useState(false);
@@ -43,10 +46,13 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
   const [banner, setBanner] = useState(false);
   const [recovered, setRecovered] = useState(false);
   const run = useRef(0);
+  const wakes = useRef([]);
+  const stopWakes = () => { wakes.current.forEach((w) => w && w.abort && w.abort()); wakes.current = []; };
 
   const start = useCallback((blocking) => {
     const id = ++run.current;
     const startedAt = Date.now();
+    let wakesSent = 0;
     if (blocking) setPhase('checking'); else { setBanner(true); setRecovered(false); }
     const tick = async () => {
       if (run.current !== id) return;
@@ -55,7 +61,15 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
       setElapsed(Math.floor((Date.now() - startedAt) / 1000));
       setServices(result.services);
       setServerReached(result.state === 'ready' || result.state === 'starting');
+      if (result.state === 'starting' || result.state === 'unavailable') {
+        const seconds = (Date.now() - startedAt) / 1000;
+        if (wakesSent < WAKE_AT_SECONDS.length && seconds >= WAKE_AT_SECONDS[wakesSent]) {
+          wakesSent += 1;
+          wakes.current.push(wakeFn());
+        }
+      }
       if (result.state === 'ready' || result.state === 'unsupported') {
+        stopWakes();
         markReady();
         setPhase('ready');
         if (!blocking) setRecovered(true);
@@ -63,17 +77,18 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
         return;
       }
       if (Date.now() - startedAt >= maxWaitMs) {
+        stopWakes();
         if (blocking) setPhase('failed'); else setBanner(false);
         return;
       }
       setTimeout(tick, pollMs);
     };
     tick();
-  }, [pollMs, maxWaitMs]);
+  }, [pollMs, maxWaitMs, wakeFn]);
 
   useEffect(() => {
     if (phase === 'checking') start(true);
-    return () => { run.current += 1; };
+    return () => { run.current += 1; stopWakes(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -118,7 +133,7 @@ export default function StartupGate({ children, pollMs = POLL_MS, maxWaitMs = MA
         <h1>{failed ? 'The server is not ready yet' : 'Starting GrandVista'}</h1>
         <p className="muted">
           {failed
-            ? 'Some services did not report ready within two minutes. Nothing is sent automatically. Please try again.'
+            ? 'Some services did not report ready within five minutes. Nothing is sent automatically. Please try again.'
             : "GrandVista runs on Render's free hosting. To conserve the monthly free server hours, services sleep when inactive. We're starting them together now. This may take a few minutes."}
         </p>
         <StatusRows services={services} serverReached={serverReached} />
